@@ -135,10 +135,16 @@ public class BackgroundJob {
 
     /**
      * Documents skipped because a row with the same source attribution already exists
-     * in MongoDB. Skipped hits are not enqueued; a SKIPPED-status placeholder Document
+     * in MongoDB (for a Local Directory import, with unchanged content, #99). Skipped hits are not enqueued; a SKIPPED-status placeholder Document
      * row is written instead so the import attempt is auditable.
      */
     private long skippedDocuments;
+
+    /**
+     * Documents imported again because their content changed since the last import from the same
+     * source location (#99). Counted in {@link #processedDocuments} as well.
+     */
+    private long changedDocuments;
 
     /** Free-text error if the job itself failed. */
     private String errorMessage;
@@ -217,6 +223,9 @@ public class BackgroundJob {
 
     public long getSkippedDocuments() { return skippedDocuments; }
     public void setSkippedDocuments(final long skippedDocuments) { this.skippedDocuments = skippedDocuments; }
+
+    public long getChangedDocuments() { return changedDocuments; }
+    public void setChangedDocuments(final long changedDocuments) { this.changedDocuments = changedDocuments; }
 
     public String getErrorMessage() { return errorMessage; }
     public void setErrorMessage(final String errorMessage) { this.errorMessage = errorMessage; }

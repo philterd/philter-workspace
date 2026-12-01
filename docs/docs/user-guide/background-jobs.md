@@ -24,8 +24,8 @@ loaders) don't go through this page — they enqueue documents directly.
 | Source        | The data source the job is pulling from (its display name on the [Data Sources](../admin/data-sources.md) page) |
 | Batch         | The batch the imported documents are landing in                                                                 |
 | Status        | One of `PENDING` / `RUNNING` / `COMPLETED` / `FAILED`. Failed jobs surface the top-level error on hover.        |
-| Progress      | `processed of total` when the total is known, or `N processed` when it is not, followed by any failed and skipped counts |
-| Details       | A blue **Details** link that opens a popup with the job's Type, Source, Batch, Started/Finished timestamps, Started by, and the per-outcome counts (Successful, Failed, Skipped). |
+| Progress      | `processed of total` when the total is known, or `N processed` when it is not, followed by any changed, failed, and skipped counts |
+| Details       | A blue **Details** link that opens a popup with the job's Type, Source, Batch, Started/Finished timestamps, Started by, and the per-outcome counts (Successful, Changed, Failed, Skipped). |
 
 ## Status flow
 
@@ -81,6 +81,11 @@ existing document keeps its current review state. Skipped hits show up in:
 - The **Skipped** widget on the Ingest Queue page (cumulative across all
   data-import jobs).
 - The completion notification dropped into the user's inbox.
+
+A Local Directory ingest skips a previously imported file only when its
+content is unchanged. A file whose content changed is imported as a new
+document and counted as **Changed** (a subset of **Successful**). See
+[Local Directory](../admin/data-sources.md#local-directory).
 
 A batch export also counts documents as skipped: those it left out because they
 have redactions no person decided (see

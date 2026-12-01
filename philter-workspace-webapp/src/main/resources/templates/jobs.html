@@ -274,6 +274,7 @@
                             <td class="px-6 py-4 text-sm text-gray-700 align-top">
                                 <span th:if="${j.totalDocuments >= 0}"
                                       th:text="${j.processedDocuments + ' of ' + j.totalDocuments
+                                                + (j.changedDocuments > 0 ? ' (' + j.changedDocuments + ' changed)' : '')
                                                 + (j.failedDocuments > 0 ? ' (' + j.failedDocuments + ' failed)' : '')
                                                 + (j.skippedDocuments > 0 ? ' (' + j.skippedDocuments + ' skipped)' : '')}">
                                     0 of 0
@@ -281,6 +282,7 @@
                                 <span th:if="${j.totalDocuments &lt; 0}"
                                       th:text="${j.processedDocuments
                                                 + (j.failedDocuments > 0 ? ' processed, ' + j.failedDocuments + ' failed' : ' processed')
+                                                + (j.changedDocuments > 0 ? ', ' + j.changedDocuments + ' changed' : '')
                                                 + (j.skippedDocuments > 0 ? ', ' + j.skippedDocuments + ' skipped' : '')}">
                                     0 processed
                                 </span>
@@ -328,6 +330,7 @@
                                                  data-batch=${j.batchName != null ? j.batchName : '—'},
                                                  data-successful=${j.processedDocuments},
                                                  data-failed=${j.failedDocuments},
+                                                 data-changed=${j.changedDocuments},
                                                  data-skipped=${j.skippedDocuments}">
                                     Details
                                 </button>
@@ -397,6 +400,10 @@
                     <dd id="jobDetailsSuccessful" class="text-right font-medium text-green-700">0</dd>
                 </div>
                 <div class="flex justify-between gap-4">
+                    <dt class="text-gray-500" title="Imported again because the content changed since the last import. Included in Successful.">Changed</dt>
+                    <dd id="jobDetailsChanged" class="text-right font-medium text-gray-900">0</dd>
+                </div>
+                <div class="flex justify-between gap-4">
                     <dt class="text-gray-500">Failed</dt>
                     <dd id="jobDetailsFailed" class="text-right font-medium text-red-700">0</dd>
                 </div>
@@ -427,6 +434,7 @@
                 startedBy: document.getElementById('jobDetailsStartedBy'),
                 successful: document.getElementById('jobDetailsSuccessful'),
                 failed: document.getElementById('jobDetailsFailed'),
+                changed: document.getElementById('jobDetailsChanged'),
                 skipped: document.getElementById('jobDetailsSkipped'),
             };
 
@@ -439,6 +447,7 @@
                 fields.startedBy.textContent = btn.dataset.startedBy || '—';
                 fields.successful.textContent = btn.dataset.successful || '0';
                 fields.failed.textContent = btn.dataset.failed || '0';
+                fields.changed.textContent = btn.dataset.changed || '0';
                 fields.skipped.textContent = btn.dataset.skipped || '0';
                 modal.classList.remove('hidden');
             }

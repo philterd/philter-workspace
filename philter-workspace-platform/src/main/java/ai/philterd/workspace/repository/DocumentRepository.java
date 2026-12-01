@@ -48,6 +48,7 @@ public interface DocumentRepository extends WorkspaceRepository<Document, String
     long countByCreatedAtAfter(java.time.LocalDateTime cutoff);
     long countByStatus(String status);
     boolean existsBySourceIndexAndSourceDocId(String sourceIndex, String sourceDocId);
+    List<Document> findBySourceIndexAndSourceDocId(String sourceIndex, String sourceDocId);
     List<Document> findByBatchId(String batchId);
     List<Document> findByDeliveryStatus(String deliveryStatus);
 }

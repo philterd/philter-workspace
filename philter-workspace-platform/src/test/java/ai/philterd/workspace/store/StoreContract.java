@@ -220,6 +220,39 @@ public abstract class StoreContract {
     }
 
     @Test
+    void documentsAreFoundBySourceLocation() {
+        // #99: a Local Directory reimport compares a file with every earlier import of the same path.
+        final DocumentRepository docs = repository(DocumentRepository.class);
+        final LocalDateTime t = LocalDateTime.of(2026, 3, 1, 12, 0, 0);
+        final Document first = document("b1", "FINALIZED", "export.txt", t);
+        first.setSourceIndex("/data/in");
+        first.setSourceDocId("export.txt");
+        first.setContentSha512("aa");
+        docs.save(first);
+        final Document second = document("b2", "PENDING", "export.txt", t.plusDays(1));
+        second.setSourceIndex("/data/in");
+        second.setSourceDocId("export.txt");
+        second.setContentSha512("bb");
+        docs.save(second);
+        final Document otherFile = document("b1", "PENDING", "other.txt", t);
+        otherFile.setSourceIndex("/data/in");
+        otherFile.setSourceDocId("other.txt");
+        docs.save(otherFile);
+        final Document otherDir = document("b1", "PENDING", "export.txt", t);
+        otherDir.setSourceIndex("/data/other");
+        otherDir.setSourceDocId("export.txt");
+        docs.save(otherDir);
+
+        final List<Document> found = docs.findBySourceIndexAndSourceDocId("/data/in", "export.txt");
+
+        assertEquals(java.util.Set.of(first.getId(), second.getId()),
+                found.stream().map(Document::getId).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(java.util.Set.of("aa", "bb"),
+                found.stream().map(Document::getContentSha512).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(docs.findBySourceIndexAndSourceDocId("/data/in", "missing.txt").isEmpty());
+    }
+
+    @Test
     void timestampComparisonsFollowTimeOrder() {
         final DocumentRepository docs = repository(DocumentRepository.class);
         final LocalDateTime t = LocalDateTime.of(2026, 3, 1, 12, 0, 0);

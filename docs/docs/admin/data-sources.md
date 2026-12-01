@@ -671,9 +671,23 @@ missing, isn't a directory, or isn't readable by the application user, the
 job fails up front with a clear error and no documents are queued.
 
 Re-running an import is safe: the worker dedupes by
-`(directory path, relative file path)`, so files that have already been
-imported from the same directory are recorded as **Skipped** and not
-re-enqueued.
+`(directory path, relative file path)` and the file's content. For a file
+already imported from the same directory, the worker compares the SHA-512
+hash of its current content with the hash recorded at the last import:
+
+- **Unchanged:** recorded as **Skipped** and not re-enqueued.
+- **Changed:** imported as a new document into the selected batch and
+  counted as **Changed** (and in **Successful**). The earlier document, its
+  review, and its audit trail are kept. The `DOCUMENT_IMPORT` audit event
+  for the new document names the earlier one in `previousDocumentId`, and
+  the job's log marks the file as changed.
+
+This suits folders that are rewritten in place, such as nightly exports
+that overwrite the same filenames. Only the document's own content is
+compared: a change to its case metadata sidecar alone does not reimport it.
+Each previously imported file is read on every run to compare it, so a
+file that can no longer be read, or that is now outside the allowed roots
+or over the size limit, is counted as failed rather than skipped.
 
 ### Case metadata sidecars
 

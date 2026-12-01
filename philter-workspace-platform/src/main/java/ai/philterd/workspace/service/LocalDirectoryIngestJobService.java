@@ -16,6 +16,7 @@ import ai.philterd.workspace.repository.BackgroundJobRepository;
 import ai.philterd.workspace.repository.BatchRepository;
 import ai.philterd.workspace.repository.DocumentRepository;
 import ai.philterd.workspace.repository.LocalDirectoryDataSourceRepository;
+import ai.philterd.workspace.util.Hashing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -48,7 +49,9 @@ import java.util.stream.Stream;
  * absolute directory path, {@code sourceIndex =} normalized directory path,
  * {@code sourceDocId =} relative path of the file within the directory. The
  * {@code (sourceIndex, sourceDocId)} pair is what dedupe is keyed on, so re-running an
- * ingest on the same directory imports only files that weren't already pulled in.
+ * ingest on the same directory imports only files that weren't already pulled in, or whose
+ * content hash differs from the last import of the same file (#99). A changed file becomes a
+ * new document; the earlier one and its audit trail are kept.
  */
 @Service
 public class LocalDirectoryIngestJobService {
@@ -219,11 +222,7 @@ public class LocalDirectoryIngestJobService {
                 final String filename = file.getFileName() == null ? relative
                         : file.getFileName().toString();
 
-                if (documentRepository.existsBySourceIndexAndSourceDocId(sourceIndex, relative)) {
-                    recordSkipped(job, batch, filename, sourceIndex, relative);
-                    importLogService.skipped(job.getId(), filename, relative);
-                    continue;
-                }
+                final ai.philterd.workspace.model.Document previous = latestImport(sourceIndex, relative);
 
                 try {
                     // #72: read through the real path, which must stay under an allowed root, so a symbolic link
@@ -235,22 +234,38 @@ public class LocalDirectoryIngestJobService {
                         importLogService.failed(job.getId(), filename, relative, refusal);
                         continue;
                     }
+                    // Read through the real path that was checked.
+                    final byte[] bytes = Files.readAllBytes(real);
+                    final boolean isPdf = isPdf(filename);
+                    final String text = isPdf ? null : new String(bytes, StandardCharsets.UTF_8);
+
+                    // #99: a file already imported from here is imported again only when its content changed, compared
+                    // by the hash ingest records (of the raw bytes for a PDF, of the decoded text otherwise).
+                    final boolean changed;
+                    if (previous == null) {
+                        changed = false;
+                    } else if (previous.getContentSha512() == null
+                            || previous.getContentSha512().equals(isPdf ? Hashing.sha512Hex(bytes)
+                                    : Hashing.sha512Hex(text))) {
+                        recordSkipped(job, batch, filename, sourceIndex, relative);
+                        importLogService.skipped(job.getId(), filename, relative);
+                        continue;
+                    } else {
+                        changed = true;
+                    }
+
                     // The file's case metadata (#16), from its sidecar when it has one.
                     final Path sidecar = file.resolveSibling(CaseMetadataSidecar.sidecarFor(filename));
                     final Path realSidecar = Files.isRegularFile(sidecar) ? sidecar.toRealPath() : null;
                     final ai.philterd.workspace.model.CaseMetadata caseMetadata =
                             realSidecar != null && refusal(realSidecar, maxBytes) == null
                                     ? CaseMetadataSidecar.parse(Files.readAllBytes(realSidecar)) : null;
-                    // Read through the real path that was checked.
-                    final byte[] bytes = Files.readAllBytes(real);
-                    final boolean isPdf = isPdf(filename);
                     final ai.philterd.workspace.model.Document doc;
                     if (isPdf) {
                         doc = ingestQueueService.enqueueFile(batch, filename, bytes,
                                 "application/pdf", job.getPriority(), caseMetadata);
                     } else {
-                        doc = ingestQueueService.enqueueText(batch, filename,
-                                new String(bytes, StandardCharsets.UTF_8), job.getPriority(), caseMetadata);
+                        doc = ingestQueueService.enqueueText(batch, filename, text, job.getPriority(), caseMetadata);
                     }
                     doc.setSourceSystem(SOURCE_SYSTEM);
                     doc.setSourceUrl(sourceIndex);
@@ -258,9 +273,15 @@ public class LocalDirectoryIngestJobService {
                     doc.setSourceDocId(relative);
                     doc.setImportedAt(java.time.LocalDateTime.now());
                     documentRepository.save(doc);
-                    auditDocumentImport(job, doc, "SUCCESS");
-                    bumpProcessed(job);
-                    importLogService.success(job.getId(), filename, relative);
+                    auditDocumentImport(job, doc, "SUCCESS", changed ? previous.getId() : null);
+                    if (changed) {
+                        job.setChangedDocuments(job.getChangedDocuments() + 1);
+                        bumpProcessed(job);
+                        importLogService.changed(job.getId(), filename, relative);
+                    } else {
+                        bumpProcessed(job);
+                        importLogService.success(job.getId(), filename, relative);
+                    }
                 } catch (Exception e) {
                     final String reason = "Failed to read or enqueue \"" + relative + "\": "
                             + e.getMessage();
@@ -275,6 +296,20 @@ public class LocalDirectoryIngestJobService {
             finish(job, BackgroundJob.STATUS_FAILED,
                     "Could not run local-directory ingest: " + e.getMessage());
         }
+    }
+
+    /**
+     * The most recent document imported from {@code relative} under {@code sourceIndex}, or null when the file has not
+     * been imported. SKIPPED placeholders carry no content and are passed over.
+     */
+    private ai.philterd.workspace.model.Document latestImport(final String sourceIndex, final String relative) {
+        return documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, relative).stream()
+                .filter(d -> !"SKIPPED".equals(d.getStatus()))
+                .max(java.util.Comparator.comparing(
+                        (ai.philterd.workspace.model.Document d) -> d.getImportedAt() != null ? d.getImportedAt()
+                                : d.getCreatedAt(),
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .orElse(null);
     }
 
     /**
@@ -386,7 +421,7 @@ public class LocalDirectoryIngestJobService {
         doc.setPriority(job.getPriority());
         doc.changeStatus("SKIPPED");
         documentRepository.save(doc);
-        auditDocumentImport(job, doc, "SKIPPED");
+        auditDocumentImport(job, doc, "SKIPPED", null);
         bumpSkipped(job);
     }
 
@@ -446,7 +481,7 @@ public class LocalDirectoryIngestJobService {
      */
     private void auditDocumentImport(final BackgroundJob job,
                                      final ai.philterd.workspace.model.Document doc,
-                                     final String outcome) {
+                                     final String outcome, final String previousDocumentId) {
         final java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
         details.put("jobId", job.getId());
         details.put("batchId", doc.getBatchId() == null ? "" : doc.getBatchId());
@@ -455,6 +490,8 @@ public class LocalDirectoryIngestJobService {
         details.put("sourceUrl", doc.getSourceUrl() == null ? "" : doc.getSourceUrl());
         details.put("sourceIndex", doc.getSourceIndex() == null ? "" : doc.getSourceIndex());
         details.put("sourceDocId", doc.getSourceDocId() == null ? "" : doc.getSourceDocId());
+        // #99: the document this one replaces, when the file changed since it was last imported.
+        if (previousDocumentId != null) details.put("previousDocumentId", previousDocumentId);
         auditLogService.logForUser(actor(job), "DOCUMENT_IMPORT",
                 "Document", doc.getId(),
                 outcome == null ? AuditLogService.OUTCOME_SUCCESS : outcome, details);
@@ -477,6 +514,7 @@ public class LocalDirectoryIngestJobService {
         details.put("processed", job.getProcessedDocuments());
         details.put("failed", job.getFailedDocuments());
         details.put("skipped", job.getSkippedDocuments());
+        details.put("changed", job.getChangedDocuments());
         if (error != null && !error.isBlank()) details.put("error", error);
         auditLogService.logForUser(actor(job), action, "BackgroundJob", job.getId(),
                 ok ? AuditLogService.OUTCOME_SUCCESS : AuditLogService.OUTCOME_FAILURE,
@@ -508,11 +546,14 @@ public class LocalDirectoryIngestJobService {
                 sb.append(" of ").append(job.getTotalDocuments());
             }
             sb.append(" file(s)");
+            if (job.getChangedDocuments() > 0) {
+                sb.append(", ").append(job.getChangedDocuments()).append(" of them changed since the last import");
+            }
             if (job.getFailedDocuments() > 0) {
                 sb.append(", ").append(job.getFailedDocuments()).append(" failed");
             }
             if (job.getSkippedDocuments() > 0) {
-                sb.append(", ").append(job.getSkippedDocuments()).append(" skipped (already imported)");
+                sb.append(", ").append(job.getSkippedDocuments()).append(" skipped (already imported, unchanged)");
             }
             sb.append('.');
         } else {

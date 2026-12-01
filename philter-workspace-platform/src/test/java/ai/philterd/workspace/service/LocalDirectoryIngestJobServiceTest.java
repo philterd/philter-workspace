@@ -342,9 +342,9 @@ class LocalDirectoryIngestJobServiceTest {
         Files.writeString(dir.resolve("b.txt"), "world");
 
         final String sourceIndex = dir.toAbsolutePath().normalize().toString();
-        // a.txt is already in the database from a previous import; b.txt is fresh.
-        when(documentRepository.existsBySourceIndexAndSourceDocId(sourceIndex, "a.txt")).thenReturn(true);
-        when(documentRepository.existsBySourceIndexAndSourceDocId(sourceIndex, "b.txt")).thenReturn(false);
+        // a.txt is already in the database from a previous import, with the same content; b.txt is fresh.
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "a.txt"))
+                .thenReturn(java.util.List.of(imported("old-a", "hello", java.time.LocalDateTime.now().minusDays(1))));
 
         final BackgroundJob pending = pendingJob("j1", "src-1", "b1");
         when(jobRepository.findById("j1")).thenReturn(Optional.of(pending));
@@ -408,6 +408,122 @@ class LocalDirectoryIngestJobServiceTest {
         assertEquals(BackgroundJob.STATUS_FAILED, terminal.getStatus());
         assertTrue(terminal.getErrorMessage().contains("Filename glob"),
                 "expected glob error, got: " + terminal.getErrorMessage());
+    }
+
+    // ---------- changed files (#99) ----------
+
+    private static Document imported(final String id, final String content, final java.time.LocalDateTime at) {
+        final Document d = new Document();
+        d.setId(id);
+        d.setStatus("FINALIZED");
+        d.setContentSha512(content == null ? null : ai.philterd.workspace.util.Hashing.sha512Hex(content));
+        d.setImportedAt(at);
+        return d;
+    }
+
+    private static Document skippedPlaceholder(final java.time.LocalDateTime at) {
+        final Document d = new Document();
+        d.setId("placeholder");
+        d.setStatus("SKIPPED");
+        d.setImportedAt(at);
+        return d;
+    }
+
+    @Test
+    void aFileWhoseContentChangedIsImportedAgainAsANewDocument(@TempDir final Path dir) throws Exception {
+        Files.writeString(dir.resolve("export.txt"), "version two", StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("same.txt"), "unchanged", StandardCharsets.UTF_8);
+        final String sourceIndex = dir.toAbsolutePath().normalize().toString();
+        final java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        // export.txt was imported twice before (v0, then v1), and skipped once after; the latest import is v1.
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "export.txt")).thenReturn(java.util.List.of(
+                imported("old-v0", "version zero", now.minusDays(3)),
+                imported("old-v1", "version one", now.minusDays(2)),
+                skippedPlaceholder(now.minusDays(1))));
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "same.txt"))
+                .thenReturn(java.util.List.of(imported("old-same", "unchanged", now.minusDays(2))));
+        final AuditLogService audit = mock(AuditLogService.class);
+        final DataImportLogService importLog = mock(DataImportLogService.class);
+        final LocalDirectoryIngestJobService svc = new LocalDirectoryIngestJobService(jobRepository,
+                dataSourceRepository, batchRepository, documentRepository, ingestQueueService, inboxService,
+                audit, importLog, new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")),
+                generalSettingsService);
+        final BackgroundJob pending = pendingJob("j1", "src-1", "b1");
+        when(jobRepository.findById("j1")).thenReturn(Optional.of(pending));
+        when(dataSourceRepository.findById("src-1")).thenReturn(Optional.of(source("src-1", dir, "*.txt")));
+        when(batchRepository.findById("b1")).thenReturn(Optional.of(batch("b1")));
+
+        svc.run("j1");
+
+        verify(ingestQueueService).enqueueText(any(Batch.class), eq("export.txt"), eq("version two"), anyInt(), any());
+        verify(ingestQueueService, never()).enqueueText(any(Batch.class), eq("same.txt"), anyString(), anyInt(), any());
+        assertEquals(BackgroundJob.STATUS_COMPLETED, pending.getStatus());
+        assertEquals(1, pending.getProcessedDocuments());
+        assertEquals(1, pending.getChangedDocuments());
+        assertEquals(1, pending.getSkippedDocuments());
+        verify(importLog).changed("j1", "export.txt", "export.txt");
+        verify(importLog).skipped("j1", "same.txt", "same.txt");
+
+        // The earlier documents are kept: nothing is deleted, and none of them is saved over.
+        verify(documentRepository, never()).delete(any(Document.class));
+        verify(documentRepository, never()).deleteById(anyString());
+        final ArgumentCaptor<Document> saved = ArgumentCaptor.forClass(Document.class);
+        verify(documentRepository, times(2)).save(saved.capture());
+        assertTrue(saved.getAllValues().stream().noneMatch(d -> d.getId().startsWith("old-")));
+        final Document reimported = saved.getAllValues().stream()
+                .filter(d -> "doc-export.txt".equals(d.getId())).findFirst().orElseThrow();
+        assertEquals("export.txt", reimported.getSourceDocId());
+
+        // The new document's audit event points at the one it replaces.
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<java.util.Map<String, Object>> details = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(audit).logForUser(anyString(), eq("DOCUMENT_IMPORT"), eq("Document"), eq("doc-export.txt"),
+                eq("SUCCESS"), details.capture());
+        assertEquals("old-v1", details.getValue().get("previousDocumentId"));
+    }
+
+    @Test
+    void aChangedPdfIsComparedByItsBytes(@TempDir final Path dir) throws Exception {
+        final byte[] v1 = {1, 2, 3};
+        final byte[] v2 = {1, 2, 4};
+        Files.write(dir.resolve("same.pdf"), v1);
+        Files.write(dir.resolve("changed.pdf"), v2);
+        final String sourceIndex = dir.toAbsolutePath().normalize().toString();
+        final Document same = imported("old-same", null, java.time.LocalDateTime.now().minusDays(1));
+        same.setContentSha512(ai.philterd.workspace.util.Hashing.sha512Hex(v1));
+        final Document changed = imported("old-changed", null, java.time.LocalDateTime.now().minusDays(1));
+        changed.setContentSha512(ai.philterd.workspace.util.Hashing.sha512Hex(v1));
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "same.pdf")).thenReturn(java.util.List.of(same));
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "changed.pdf")).thenReturn(java.util.List.of(changed));
+        final BackgroundJob pending = pendingJob("j1", "src-1", "b1");
+        when(jobRepository.findById("j1")).thenReturn(Optional.of(pending));
+        when(dataSourceRepository.findById("src-1")).thenReturn(Optional.of(source("src-1", dir, "*.pdf")));
+        when(batchRepository.findById("b1")).thenReturn(Optional.of(batch("b1")));
+
+        service.run("j1");
+
+        verify(ingestQueueService).enqueueFile(any(Batch.class), eq("changed.pdf"), any(byte[].class), anyString(), anyInt(), any());
+        verify(ingestQueueService, never()).enqueueFile(any(Batch.class), eq("same.pdf"), any(byte[].class), anyString(), anyInt(), any());
+        assertEquals(1, pending.getChangedDocuments());
+        assertEquals(1, pending.getSkippedDocuments());
+    }
+
+    @Test
+    void aPreviousImportWithoutAHashIsTreatedAsUnchanged(@TempDir final Path dir) throws Exception {
+        Files.writeString(dir.resolve("legacy.txt"), "anything", StandardCharsets.UTF_8);
+        final String sourceIndex = dir.toAbsolutePath().normalize().toString();
+        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "legacy.txt"))
+                .thenReturn(java.util.List.of(imported("old", null, java.time.LocalDateTime.now().minusDays(1))));
+        final BackgroundJob pending = pendingJob("j1", "src-1", "b1");
+        when(jobRepository.findById("j1")).thenReturn(Optional.of(pending));
+        when(dataSourceRepository.findById("src-1")).thenReturn(Optional.of(source("src-1", dir, "*.txt")));
+        when(batchRepository.findById("b1")).thenReturn(Optional.of(batch("b1")));
+
+        service.run("j1");
+
+        verify(ingestQueueService, never()).enqueueText(any(Batch.class), anyString(), anyString(), anyInt(), any());
+        assertEquals(1, pending.getSkippedDocuments());
+        assertEquals(0, pending.getChangedDocuments());
     }
 
     private static BackgroundJob pendingJob(final String id, final String sourceId, final String batchId) {

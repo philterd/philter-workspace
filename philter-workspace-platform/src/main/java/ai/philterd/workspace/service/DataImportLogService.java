@@ -46,7 +46,14 @@ public class DataImportLogService {
         record(jobId, filename, sourceDocId, DataImportLogEntry.OUTCOME_SUCCESS, null);
     }
 
-    /** Skipped because the (sourceIndex, sourceDocId) pair already had a Document. */
+    /** Successful enqueue of a file whose content changed since it was last imported (#99). */
+    public void changed(final String jobId, final String filename, final String sourceDocId) {
+        record(jobId, filename, sourceDocId, DataImportLogEntry.OUTCOME_SUCCESS,
+                "Changed since the last import; imported as a new document.");
+    }
+
+    /** Skipped because the (sourceIndex, sourceDocId) pair already had a Document (with the same content, for a
+     * Local Directory import). */
     public void skipped(final String jobId, final String filename, final String sourceDocId) {
         record(jobId, filename, sourceDocId, DataImportLogEntry.OUTCOME_SKIPPED, null);
     }
