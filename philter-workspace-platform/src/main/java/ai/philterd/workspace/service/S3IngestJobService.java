@@ -20,21 +20,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
@@ -76,9 +69,6 @@ public class S3IngestJobService {
 
     /** Hard ceiling on objects walked per run, defends against an accidentally root-prefix. */
     private static final int MAX_OBJECTS_PER_RUN = 100_000;
-
-    /** Default region used when the operator hasn't pinned one — same as the destination writer. */
-    private static final Region DEFAULT_REGION = Region.US_EAST_1;
 
     static final String SOURCE_SYSTEM = "S3";
 
@@ -595,32 +585,8 @@ public class S3IngestJobService {
 
         @Override
         public S3Client build(final S3DataSource source, final SymmetricCipher cipher) {
-            final String access = decryptOrEmpty(cipher, source.getEncryptedAccessKey());
-            final String secret = decryptOrEmpty(cipher, source.getEncryptedSecretKey());
-            final boolean hasEndpointOverride = source.getEndpoint() != null
-                    && !source.getEndpoint().isBlank();
-            final S3ClientBuilder b = S3Client.builder()
-                    .region(DEFAULT_REGION)
-                    .credentialsProvider(credentialsFor(access, secret))
-                    // Cross-region access only makes sense against real AWS. When the
-                    // operator has pinned an endpoint (MinIO / Cloudflare R2 /
-                    // Backblaze B2), enabling it triggers a region-discovery HeadBucket
-                    // probe whose response shape these stores don't fully match. In
-                    // practice the side effect was that ListObjectsV2 returned an empty
-                    // result set instead of the bucket's actual contents — exactly the
-                    // "imported 0 documents" symptom against demo MinIO. Disable for
-                    // endpoint-overridden builds; keep it on for native AWS.
-                    .crossRegionAccessEnabled(!hasEndpointOverride);
-            // S3-compatible storage (MinIO, Cloudflare R2, Backblaze B2, …) needs an
-            // explicit endpoint override and path-style addressing — virtual-hosted
-            // bucket URLs typically don't resolve against arbitrary hosts.
-            if (hasEndpointOverride) {
-                b.endpointOverride(URI.create(source.getEndpoint()))
-                        .forcePathStyle(true)
-                        // Every request's host is checked just before it is sent (#73).
-                        .overrideConfiguration(o -> o.addExecutionInterceptor(new AllowListInterceptor(hostAllowList)));
-            }
-            return b.build();
+            return S3Clients.build(decryptOrEmpty(cipher, source.getEncryptedAccessKey()),
+                    decryptOrEmpty(cipher, source.getEncryptedSecretKey()), source.getEndpoint(), hostAllowList);
         }
 
         private static String decryptOrEmpty(final SymmetricCipher cipher, final String ciphertext) {
@@ -632,14 +598,6 @@ public class S3IngestJobService {
                 // ciphertext — matches the behavior of DestinationWriter.
                 return "";
             }
-        }
-
-        private static AwsCredentialsProvider credentialsFor(final String accessKey, final String secretKey) {
-            if (accessKey != null && !accessKey.isEmpty()
-                    && secretKey != null && !secretKey.isEmpty()) {
-                return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
-            }
-            return DefaultCredentialsProvider.create();
         }
     }
 }

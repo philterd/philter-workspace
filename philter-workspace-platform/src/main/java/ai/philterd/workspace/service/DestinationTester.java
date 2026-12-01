@@ -12,12 +12,7 @@ package ai.philterd.workspace.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
@@ -42,12 +37,12 @@ public class DestinationTester {
 
     private static final Logger LOG = LoggerFactory.getLogger(DestinationTester.class);
 
-    private static final Region DEFAULT_S3_REGION = Region.US_EAST_1;
-
     private final LocalDirectoryRoots roots;
+    private final DataSourceHostAllowList hostAllowList;
 
-    public DestinationTester(final LocalDirectoryRoots roots) {
+    public DestinationTester(final LocalDirectoryRoots roots, final DataSourceHostAllowList hostAllowList) {
         this.roots = roots;
+        this.hostAllowList = hostAllowList;
     }
 
     public TestResult testLocalDirectory(final String directoryPath) {
@@ -76,7 +71,8 @@ public class DestinationTester {
         }
     }
 
-    public TestResult testS3(final String bucketName, final String bucketKey,
+    /** Writes a test object to the bucket, on Amazon S3 when {@code endpoint} is blank, otherwise at that endpoint. */
+    public TestResult testS3(final String endpoint, final String bucketName, final String bucketKey,
                              final String accessKey, final String secretKey) {
         if (bucketName == null || bucketName.isBlank()) {
             return TestResult.failure("Bucket name is required.");
@@ -87,13 +83,12 @@ public class DestinationTester {
         if (paired(accessKey, secretKey) == Paired.HALF) {
             return TestResult.failure("Provide both Access key and Secret key, or leave both blank.");
         }
+        if (S3Clients.hasEndpoint(endpoint) && !hostAllowList.isAllowed(endpoint.trim())) {
+            return TestResult.failure(DestinationWriter.ENDPOINT_NOT_ALLOWED);
+        }
 
         final String objectKey = joinKey(bucketKey, "philter-workspace-test-" + Instant.now().toEpochMilli() + ".txt");
-        try (S3Client s3 = S3Client.builder()
-                .region(DEFAULT_S3_REGION)
-                .credentialsProvider(credentialsFor(accessKey, secretKey))
-                .crossRegionAccessEnabled(true)
-                .build()) {
+        try (S3Client s3 = S3Clients.build(accessKey, secretKey, endpoint, hostAllowList)) {
             s3.putObject(PutObjectRequest.builder()
                             .bucket(bucketName)
                             .key(objectKey)
@@ -104,13 +99,6 @@ public class DestinationTester {
             LOG.warn("S3 destination test failed for s3://{}/{}: {}", bucketName, objectKey, e.toString());
             return TestResult.failure("Could not write to S3: " + e.getMessage());
         }
-    }
-
-    private static AwsCredentialsProvider credentialsFor(final String accessKey, final String secretKey) {
-        if (accessKey != null && !accessKey.isEmpty() && secretKey != null && !secretKey.isEmpty()) {
-            return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
-        }
-        return DefaultCredentialsProvider.create();
     }
 
     private static String joinKey(final String prefix, final String filename) {

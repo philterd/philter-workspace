@@ -724,8 +724,11 @@ also the bare apex (`foo.com`).
 ### When it is checked
 
 The list, and the private-range default-deny below, apply to OpenSearch,
-Elasticsearch, S3, and relational database data sources, and to Ollama
-instances (**Admin → LLM-as-a-Judge**). An endpoint or JDBC URL is checked:
+Elasticsearch, S3, and relational database data sources, to the endpoint of
+an [S3 destination](destinations.md#s3-compatible), and to Ollama
+instances (**Admin → LLM-as-a-Judge**). An S3 destination's endpoint is
+checked when it is saved, edited, or tested, and before every delivery or
+export written to it. A data source's endpoint or JDBC URL is checked:
 
 - when a data source is saved or edited;
 - by each **Test** click and each relational database **Preview**;
@@ -736,7 +739,7 @@ instances (**Admin → LLM-as-a-Judge**). An endpoint or JDBC URL is checked:
 
 Checking again at connect time means an endpoint edited after an import was
 queued, a host removed from the list since, or a hostname whose DNS answer
-has changed is refused rather than connected to. An S3 data source without
+has changed is refused rather than connected to. An S3 data source or destination without
 an endpoint uses AWS's own endpoints and is not checked. Philter's URL is set
 in the environment (`PHILTER_WORKSPACE_PHILTER_URL`) and is not checked. A
 refused host is answered with *"Endpoint host is not permitted."*

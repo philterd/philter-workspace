@@ -216,7 +216,7 @@ public class BatchController {
         for (ai.philterd.workspace.model.S3Destination d : s3DestinationRepository
                 .findAll(PageRequest.of(0, 500, Sort.by("name"))).getContent()) {
             exportDestinations.add(Map.of("kind", "S3", "id", d.getId(),
-                    "label", d.getName() + " (Amazon S3)"));
+                    "label", d.getName() + " (" + d.kindLabel() + ")"));
         }
 
         // The destination each batch delivers finalized documents to (#24), labelled like the Export modal's options.
@@ -528,7 +528,8 @@ public class BatchController {
                 label = localDirectoryDestinationRepository.findById(id)
                         .map(d -> d.getName() + " (Local Directory)").orElse(null);
             } else if ("S3".equals(type)) {
-                label = s3DestinationRepository.findById(id).map(d -> d.getName() + " (Amazon S3)").orElse(null);
+                label = s3DestinationRepository.findById(id).map(d -> d.getName() + " (" + d.kindLabel() + ")")
+                        .orElse(null);
             }
             if (label == null) {
                 redirectAttributes.addFlashAttribute("error", "Selected destination no longer exists.");

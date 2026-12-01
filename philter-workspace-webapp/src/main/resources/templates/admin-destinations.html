@@ -309,9 +309,10 @@
             <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 mb-6 max-w-4xl">
                 <h3 class="text-lg font-semibold text-gray-900 mb-1">Add S3-compatible destination</h3>
                 <p class="text-xs text-gray-500 mb-3">
-                    Works with any S3-compatible storage — Amazon S3, MinIO, Cloudflare R2,
-                    Backblaze B2, and similar. Documents are placed under the configured key
-                    prefix. Leave the credentials blank to use the application's ambient AWS
+                    Writes to Amazon S3, or to an S3-compatible store such as MinIO, Cloudflare R2,
+                    or Backblaze B2 at the endpoint URL you give. Leave the endpoint blank for
+                    Amazon S3. An endpoint's host must pass the data-source host allow-list.
+                    Documents are placed under the configured key prefix. Leave the credentials blank to use the application's ambient AWS
                     credentials (e.g. instance profile, environment variables, or shared
                     credentials file). Names must be unique.
                 </p>
@@ -337,12 +338,21 @@
                     </span>
                 </div>
                 <form th:action="@{/admin/destinations/s3}" method="post" class="space-y-3">
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label for="s3Name" class="block text-xs font-medium text-gray-600 mb-1 uppercase tracking-wide">Name</label>
                             <input id="s3Name" name="name" type="text" required placeholder="s3-archive"
                                    class="block w-full rounded-lg border border-gray-300 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
+                        <div>
+                            <label for="s3Endpoint" class="block text-xs font-medium text-gray-600 mb-1 uppercase tracking-wide">
+                                Endpoint URL <span class="text-gray-400 normal-case font-normal">(optional)</span>
+                            </label>
+                            <input id="s3Endpoint" name="endpoint" type="text" placeholder="http://minio:9000"
+                                   class="block w-full rounded-lg border border-gray-300 p-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label for="s3Bucket" class="block text-xs font-medium text-gray-600 mb-1 uppercase tracking-wide">Bucket name</label>
                             <input id="s3Bucket" name="bucketName" type="text" required placeholder="my-redacted-bucket"
@@ -392,6 +402,7 @@
                     <thead class="bg-gray-50">
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Endpoint</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Bucket</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Key</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Credentials</th>
@@ -400,13 +411,15 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100">
                         <tr th:if="${#lists.isEmpty(s3Destinations)}">
-                            <td colspan="5" class="px-6 py-8 text-center text-sm text-gray-500">
+                            <td colspan="6" class="px-6 py-8 text-center text-sm text-gray-500">
                                 No S3 destinations configured yet.
                             </td>
                         </tr>
                         <tr th:each="s : ${s3Destinations}" class="hover:bg-gray-50">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900"
                                 th:text="${s.name}">name</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono"
+                                th:text="${#strings.isEmpty(s.endpoint) ? 'Amazon S3' : s.endpoint}">endpoint</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono"
                                 th:text="${s.bucketName}">bucket</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono"
@@ -426,6 +439,7 @@
                                         class="edit-s3-btn text-brand-600 hover:text-brand-800 font-medium mr-3"
                                         th:attr="data-dest-id=${s.id},
                                                  data-dest-name=${s.name},
+                                                 data-dest-endpoint=${s.endpoint},
                                                  data-dest-bucket=${s.bucketName},
                                                  data-dest-key=${s.bucketKey},
                                                  data-dest-has-credentials=${s.encryptedAccessKey != null and !#strings.isEmpty(s.encryptedAccessKey)}">
@@ -512,6 +526,14 @@
                     The destination name cannot be changed. Remove and re-create the destination
                     if a different name is needed.
                 </p>
+                <div>
+                    <label for="s3EditEndpoint" class="block text-xs font-medium text-gray-600 mb-1 uppercase tracking-wide">
+                        Endpoint URL <span class="text-gray-400 normal-case font-normal">(optional)</span>
+                    </label>
+                    <input id="s3EditEndpoint" name="endpoint" type="text"
+                           placeholder="Leave blank to use Amazon S3"
+                           class="block w-full rounded-lg border border-gray-300 p-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500">
+                </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                         <label for="s3EditBucket" class="block text-xs font-medium text-gray-600 mb-1 uppercase tracking-wide">Bucket name</label>
@@ -654,6 +676,7 @@
                     if (!bucket) { show('S3 destination'); showError('Bucket name is required.'); return; }
                     if (!key) { show('S3 destination'); showError('Bucket key is required.'); return; }
                     const body = csrfBody();
+                    body.set('endpoint', val('s3Endpoint').trim());
                     body.set('bucketName', bucket);
                     body.set('bucketKey', key);
                     body.set('accessKey', val('s3AccessKey'));
@@ -698,6 +721,7 @@
             if (!modal) return;
             const form = document.getElementById('s3EditForm');
             const nameSpan = document.getElementById('s3EditName');
+            const endpointEl = document.getElementById('s3EditEndpoint');
             const bucketEl = document.getElementById('s3EditBucket');
             const keyEl = document.getElementById('s3EditKey');
             const accessKeyEl = document.getElementById('s3EditAccessKey');
@@ -727,6 +751,7 @@
                     const id = btn.getAttribute('data-dest-id');
                     form.action = '/admin/destinations/s3/' + encodeURIComponent(id) + '/edit';
                     nameSpan.textContent = btn.getAttribute('data-dest-name') || '';
+                    endpointEl.value = btn.getAttribute('data-dest-endpoint') || '';
                     bucketEl.value = btn.getAttribute('data-dest-bucket') || '';
                     keyEl.value = btn.getAttribute('data-dest-key') || '';
                     accessKeyEl.value = '';

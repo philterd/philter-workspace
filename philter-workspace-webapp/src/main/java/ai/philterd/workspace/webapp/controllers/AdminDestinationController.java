@@ -37,7 +37,7 @@ import java.util.UUID;
 /**
  * CRUD for redaction destinations — places finalized documents are written to.
  * Today the page supports two destination types: local filesystem directories
- * and Amazon S3 buckets. Mirrors the layout of {@link AdminDataSourceController}.
+ * and S3 buckets, on Amazon S3 or an S3-compatible store at an endpoint (#96). Mirrors the layout of {@link AdminDataSourceController}.
  *
  * <p>A batch delivers its finalized documents to one destination (#24; see {@code DocumentDeliveryService}), so a
  * destination a batch uses cannot be removed.
@@ -54,6 +54,12 @@ public class AdminDestinationController {
     private final ai.philterd.workspace.repository.BatchRepository batchRepository;
 
     private final ai.philterd.workspace.service.LocalDirectoryRoots localDirectoryRoots;
+    private final ai.philterd.workspace.service.DataSourceHostAllowList hostAllowList;
+
+    /** The S3 data source form's wording, since both check an endpoint against the same allow-list. */
+    static final String ENDPOINT_NOT_ALLOWED = "Endpoint host is not permitted. Private network addresses"
+            + " (loopback, RFC-1918, link-local, carrier-grade NAT, and IPv6 forms of them) are blocked by default, and"
+            + " when philter-workspace.data-sources.allowed-hosts is set, the host must be on it.";
 
     public AdminDestinationController(final LocalDirectoryDestinationRepository localRepository,
                                       final S3DestinationRepository s3Repository,
@@ -61,8 +67,10 @@ public class AdminDestinationController {
                                       final SymmetricCipher cipher,
                                       final DestinationTester destinationTester,
                                       final ai.philterd.workspace.repository.BatchRepository batchRepository,
-                                      final ai.philterd.workspace.service.LocalDirectoryRoots localDirectoryRoots) {
+                                      final ai.philterd.workspace.service.LocalDirectoryRoots localDirectoryRoots,
+                                      final ai.philterd.workspace.service.DataSourceHostAllowList hostAllowList) {
         this.localDirectoryRoots = localDirectoryRoots;
+        this.hostAllowList = hostAllowList;
         this.localRepository = localRepository;
         this.s3Repository = s3Repository;
         this.auditLogService = auditLogService;
@@ -188,17 +196,19 @@ public class AdminDestinationController {
     }
 
     // ------------------------------------------------------------------
-    // Amazon S3
+    // S3: Amazon S3, or an S3-compatible store at an endpoint
     // ------------------------------------------------------------------
 
     @PostMapping("/s3")
     public String createS3(@RequestParam("name") final String name,
+                           @RequestParam(value = "endpoint", required = false) final String endpoint,
                            @RequestParam("bucketName") final String bucketName,
                            @RequestParam("bucketKey") final String bucketKey,
                            @RequestParam(value = "accessKey", required = false) final String accessKey,
                            @RequestParam(value = "secretKey", required = false) final String secretKey,
                            final RedirectAttributes redirectAttributes) {
         final String trimmedName = name == null ? "" : name.trim();
+        final String trimmedEndpoint = endpoint == null ? "" : endpoint.trim();
         final String trimmedBucket = bucketName == null ? "" : bucketName.trim();
         final String trimmedKey = bucketKey == null ? "" : bucketKey.trim();
         // Credentials are not trimmed — AWS keys can theoretically contain whitespace.
@@ -207,6 +217,11 @@ public class AdminDestinationController {
 
         if (trimmedName.isEmpty()) {
             redirectAttributes.addFlashAttribute("error", "Name is required.");
+            return "redirect:/admin/destinations";
+        }
+        // The endpoint is optional (Amazon S3 when blank); one that is given is checked on save and edit (#96).
+        if (!trimmedEndpoint.isEmpty() && !hostAllowList.isAllowed(trimmedEndpoint)) {
+            redirectAttributes.addFlashAttribute("error", ENDPOINT_NOT_ALLOWED);
             return "redirect:/admin/destinations";
         }
         if (trimmedBucket.isEmpty()) {
@@ -232,6 +247,7 @@ public class AdminDestinationController {
         final S3Destination dest = new S3Destination();
         dest.setId(UUID.randomUUID().toString());
         dest.setName(trimmedName);
+        dest.setEndpoint(trimmedEndpoint.isEmpty() ? null : trimmedEndpoint);
         dest.setBucketName(trimmedBucket);
         dest.setBucketKey(trimmedKey);
         dest.setEncryptedAccessKey(rawAccessKey.isEmpty() ? null : cipher.encrypt(rawAccessKey));
@@ -248,6 +264,7 @@ public class AdminDestinationController {
 
         auditLogService.log("S3_DESTINATION_CREATE", "S3Destination", dest.getId(),
                 Map.of("name", trimmedName,
+                        "endpoint", trimmedEndpoint,
                         "bucketName", trimmedBucket,
                         "bucketKey", trimmedKey,
                         "credentialsSet", dest.getEncryptedAccessKey() != null));
@@ -258,6 +275,7 @@ public class AdminDestinationController {
 
     @PostMapping("/s3/{id}/edit")
     public String editS3(@PathVariable final String id,
+                         @RequestParam(value = "endpoint", required = false) final String endpoint,
                          @RequestParam("bucketName") final String bucketName,
                          @RequestParam("bucketKey") final String bucketKey,
                          @RequestParam(value = "accessKey", required = false) final String accessKey,
@@ -270,12 +288,17 @@ public class AdminDestinationController {
             return "redirect:/admin/destinations";
         }
 
+        final String trimmedEndpoint = endpoint == null ? "" : endpoint.trim();
         final String trimmedBucket = bucketName == null ? "" : bucketName.trim();
         final String trimmedKey = bucketKey == null ? "" : bucketKey.trim();
         final String rawAccessKey = accessKey == null ? "" : accessKey;
         final String rawSecretKey = secretKey == null ? "" : secretKey;
         final boolean clear = "true".equalsIgnoreCase(clearCredentials);
 
+        if (!trimmedEndpoint.isEmpty() && !hostAllowList.isAllowed(trimmedEndpoint)) {
+            redirectAttributes.addFlashAttribute("error", ENDPOINT_NOT_ALLOWED);
+            return "redirect:/admin/destinations";
+        }
         if (trimmedBucket.isEmpty()) {
             redirectAttributes.addFlashAttribute("error", "Bucket name is required.");
             return "redirect:/admin/destinations";
@@ -291,6 +314,7 @@ public class AdminDestinationController {
             return "redirect:/admin/destinations";
         }
 
+        dest.setEndpoint(trimmedEndpoint.isEmpty() ? null : trimmedEndpoint);
         dest.setBucketName(trimmedBucket);
         dest.setBucketKey(trimmedKey);
 
@@ -312,6 +336,7 @@ public class AdminDestinationController {
 
         auditLogService.log("S3_DESTINATION_UPDATE", "S3Destination", id,
                 Map.of("name", dest.getName() == null ? "" : dest.getName(),
+                        "endpoint", trimmedEndpoint,
                         "bucketName", trimmedBucket,
                         "bucketKey", trimmedKey,
                         "credentialsChanged", credentialsChanged,
@@ -358,11 +383,12 @@ public class AdminDestinationController {
 
     @PostMapping(value = "/s3/test", produces = "application/json")
     public ResponseEntity<Map<String, Object>> testS3(
+            @RequestParam(value = "endpoint", required = false) final String endpoint,
             @RequestParam("bucketName") final String bucketName,
             @RequestParam("bucketKey") final String bucketKey,
             @RequestParam(value = "accessKey", required = false) final String accessKey,
             @RequestParam(value = "secretKey", required = false) final String secretKey) {
-        return toJson(destinationTester.testS3(bucketName, bucketKey, accessKey, secretKey));
+        return toJson(destinationTester.testS3(endpoint, bucketName, bucketKey, accessKey, secretKey));
     }
 
     private static ResponseEntity<Map<String, Object>> toJson(final DestinationTester.TestResult result) {

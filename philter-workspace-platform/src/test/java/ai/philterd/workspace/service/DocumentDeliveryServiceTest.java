@@ -75,7 +75,7 @@ class DocumentDeliveryServiceTest {
             @Override public Instant instant() { return now.get(); }
         };
         service = new DocumentDeliveryService(documents, batches, locals, s3s,
-                new DestinationWriter(mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir"))), audit, clock);
+                new DestinationWriter(mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new DataSourceHostAllowList("")), audit, clock);
         when(audit.hashForAudit(anyString())).thenAnswer(inv -> "hash:" + inv.getArgument(0).toString().length());
 
         destination = new LocalDirectoryDestination();
@@ -107,6 +107,29 @@ class DocumentDeliveryServiceTest {
         verify(audit, org.mockito.Mockito.atLeastOnce()).logForUser(any(), eq("DOCUMENT_DELIVER"), eq("Document"),
                 eq("d1"), eq(outcome), details.capture());
         return details.getValue();
+    }
+
+    @Test
+    void anS3DestinationIsLabelledAmazonS3OrS3CompatibleByItsEndpoint() {
+        // #96: a destination with an endpoint is not Amazon S3, on the Batches page or in the delivery record.
+        final ai.philterd.workspace.model.S3Destination aws = new ai.philterd.workspace.model.S3Destination();
+        aws.setId("s1");
+        aws.setName("aws-archive");
+        final ai.philterd.workspace.model.S3Destination minio = new ai.philterd.workspace.model.S3Destination();
+        minio.setId("s2");
+        minio.setName("minio-archive");
+        minio.setEndpoint("http://minio:9000");
+        when(s3s.findById("s1")).thenReturn(Optional.of(aws));
+        when(s3s.findById("s2")).thenReturn(Optional.of(minio));
+        final Batch toS3 = new Batch();
+        toS3.setDestinationType("S3");
+
+        toS3.setDestinationId("s1");
+        assertEquals("Amazon S3: aws-archive", service.describe(toS3));
+        toS3.setDestinationId("s2");
+        assertEquals("S3-compatible: minio-archive", service.describe(toS3));
+        assertTrue(service.queue(document, toS3, "lead@example.com"));
+        assertEquals("S3-compatible: minio-archive", document.getDeliveryDestination());
     }
 
     @Test

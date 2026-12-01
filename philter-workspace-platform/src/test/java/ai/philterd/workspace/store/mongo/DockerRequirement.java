@@ -15,12 +15,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Skips a test class that needs Docker when Docker is unavailable, except in CI, where it fails instead. */
-final class DockerRequirement {
+public final class DockerRequirement {
 
     private DockerRequirement() {
     }
 
-    static void require(final String what) {
+    public static void require(final String what) {
         check(DockerClientFactory.instance().isDockerAvailable(), System.getenv("CI"), what);
     }
 

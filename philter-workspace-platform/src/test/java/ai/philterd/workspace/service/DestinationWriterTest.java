@@ -25,7 +25,7 @@ import static org.mockito.Mockito.mock;
 
 class DestinationWriterTest {
 
-    private final DestinationWriter writer = new DestinationWriter(mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")));
+    private final DestinationWriter writer = new DestinationWriter(mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new DataSourceHostAllowList(""));
 
     private static LocalDirectoryDestination dest(final Path dir) {
         final LocalDirectoryDestination d = new LocalDirectoryDestination();
@@ -80,7 +80,7 @@ class DestinationWriterTest {
 
     @Test
     void aWriteReplacesTheFileWholeAndLeavesNoTemporaryFileBehind(@TempDir final Path dir) throws Exception {
-        final DestinationWriter writer = new DestinationWriter(org.mockito.Mockito.mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")));
+        final DestinationWriter writer = new DestinationWriter(org.mockito.Mockito.mock(SymmetricCipher.class), new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new DataSourceHostAllowList(""));
         final ai.philterd.workspace.model.LocalDirectoryDestination d = new ai.philterd.workspace.model.LocalDirectoryDestination();
         d.setDirectoryPath(dir.toString());
 
@@ -103,7 +103,7 @@ class DestinationWriterTest {
         final Path root = java.nio.file.Files.createDirectory(tmp.resolve("root"));
         final Path outside = java.nio.file.Files.createDirectory(tmp.resolve("outside"));
         final DestinationWriter confined = new DestinationWriter(mock(SymmetricCipher.class),
-                new LocalDirectoryRoots(root.toString()));
+                new LocalDirectoryRoots(root.toString()), new DataSourceHostAllowList(""));
 
         final DestinationWriter.Result elsewhere = confined.writeLocal(dest(outside), "a.txt", "x".getBytes());
         org.junit.jupiter.api.Assertions.assertFalse(elsewhere.isOk());
@@ -116,5 +116,19 @@ class DestinationWriterTest {
                 "nothing is written through the link");
 
         org.junit.jupiter.api.Assertions.assertTrue(confined.writeLocal(dest(root), "ok/a.txt", "x".getBytes()).isOk());
+    }
+
+    @Test
+    void anS3DestinationWhoseEndpointIsNotOnTheAllowListIsNotWritten() {
+        // #96: refused before any request, with the reason, so the delivery fails and is retried.
+        final ai.philterd.workspace.model.S3Destination d = new ai.philterd.workspace.model.S3Destination();
+        d.setEndpoint("http://10.1.2.3:9000");
+        d.setBucketName("bucket");
+        d.setBucketKey("k/");
+
+        final DestinationWriter.Result result = writer.writeS3(d, "doc.txt", "text".getBytes(StandardCharsets.UTF_8));
+
+        assertFalse(result.isOk());
+        assertEquals(DestinationWriter.ENDPOINT_NOT_ALLOWED, result.getError());
     }
 }

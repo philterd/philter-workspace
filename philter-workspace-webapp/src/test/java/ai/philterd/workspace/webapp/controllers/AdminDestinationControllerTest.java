@@ -81,7 +81,7 @@ class AdminDestinationControllerTest {
                 .thenReturn(new PageImpl<>(List.of()));
 
         controller = new AdminDestinationController(
-                localRepository, s3Repository, auditLogService, cipher, destinationTester, batchRepository, new ai.philterd.workspace.service.LocalDirectoryRoots(System.getProperty("java.io.tmpdir")));
+                localRepository, s3Repository, auditLogService, cipher, destinationTester, batchRepository, new ai.philterd.workspace.service.LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new ai.philterd.workspace.service.DataSourceHostAllowList(""));
     }
 
     private static RedirectAttributes flash() { return new RedirectAttributesModelMap(); }
@@ -323,7 +323,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findFirstByNameIgnoreCase("s3-archive")).thenReturn(Optional.empty());
         final RedirectAttributes ra = flash();
 
-        final String view = controller.createS3("s3-archive", "my-bucket", "finalized/",
+        final String view = controller.createS3("s3-archive", null, "my-bucket", "finalized/",
                 "AKIAEXAMPLE", "supersecret", ra);
 
         assertEquals("redirect:/admin/destinations", view);
@@ -343,6 +343,7 @@ class AdminDestinationControllerTest {
         verify(auditLogService).log(eq("S3_DESTINATION_CREATE"),
                 eq("S3Destination"), eq(saved.getId()),
                 eq(Map.of("name", "s3-archive",
+                        "endpoint", "",
                         "bucketName", "my-bucket",
                         "bucketKey", "finalized/",
                         "credentialsSet", true)));
@@ -353,7 +354,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findFirstByNameIgnoreCase("ambient")).thenReturn(Optional.empty());
         final RedirectAttributes ra = flash();
 
-        controller.createS3("ambient", "bucket", "k/", "", "", ra);
+        controller.createS3("ambient", null, "bucket", "k/", "", "", ra);
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());
@@ -363,6 +364,7 @@ class AdminDestinationControllerTest {
         verify(auditLogService).log(eq("S3_DESTINATION_CREATE"),
                 eq("S3Destination"), anyString(),
                 eq(Map.of("name", "ambient",
+                        "endpoint", "",
                         "bucketName", "bucket",
                         "bucketKey", "k/",
                         "credentialsSet", false)));
@@ -372,7 +374,7 @@ class AdminDestinationControllerTest {
     void s3CreateRejectsBlankName() {
         final RedirectAttributes ra = flash();
 
-        controller.createS3("  ", "bucket", "k/", null, null, ra);
+        controller.createS3("  ", null, "bucket", "k/", null, null, ra);
 
         assertEquals("Name is required.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -382,7 +384,7 @@ class AdminDestinationControllerTest {
     void s3CreateRejectsBlankBucket() {
         final RedirectAttributes ra = flash();
 
-        controller.createS3("name", "  ", "k/", null, null, ra);
+        controller.createS3("name", null, "  ", "k/", null, null, ra);
 
         assertEquals("Bucket name is required.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -392,7 +394,7 @@ class AdminDestinationControllerTest {
     void s3CreateRejectsBlankBucketKey() {
         final RedirectAttributes ra = flash();
 
-        controller.createS3("name", "bucket", "  ", null, null, ra);
+        controller.createS3("name", null, "bucket", "  ", null, null, ra);
 
         assertEquals("Bucket key is required.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -402,7 +404,7 @@ class AdminDestinationControllerTest {
     void s3CreateRejectsAccessKeyWithoutSecret() {
         final RedirectAttributes ra = flash();
 
-        controller.createS3("name", "bucket", "k/", "AKIA", "", ra);
+        controller.createS3("name", null, "bucket", "k/", "AKIA", "", ra);
 
         assertEquals("Provide both Access key and Secret key, or leave both blank.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -412,7 +414,7 @@ class AdminDestinationControllerTest {
     void s3CreateRejectsSecretWithoutAccessKey() {
         final RedirectAttributes ra = flash();
 
-        controller.createS3("name", "bucket", "k/", "", "secret", ra);
+        controller.createS3("name", null, "bucket", "k/", "", "secret", ra);
 
         assertEquals("Provide both Access key and Secret key, or leave both blank.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -425,7 +427,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findFirstByNameIgnoreCase("s3-archive")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.createS3("s3-archive", "bucket", "k/", "AKIA", "secret", ra);
+        controller.createS3("s3-archive", null, "bucket", "k/", "AKIA", "secret", ra);
 
         assertEquals("An S3 destination named \"s3-archive\" already exists.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -438,10 +440,99 @@ class AdminDestinationControllerTest {
                 .thenThrow(new DuplicateKeyException("dup"));
         final RedirectAttributes ra = flash();
 
-        controller.createS3("s3-archive", "bucket", "k/", null, null, ra);
+        controller.createS3("s3-archive", null, "bucket", "k/", null, null, ra);
 
         assertEquals("An S3 destination named \"s3-archive\" already exists.", error(ra));
         verify(auditLogService, never()).log(anyString(), anyString(), anyString(), any());
+    }
+
+    // ====================================================================
+    // S3 endpoint (#96)
+    // ====================================================================
+
+    /** A controller whose allow-list permits {@code hosts}. */
+    private AdminDestinationController allowing(final String hosts) {
+        return new AdminDestinationController(localRepository, s3Repository, auditLogService, cipher,
+                destinationTester, batchRepository,
+                new ai.philterd.workspace.service.LocalDirectoryRoots(System.getProperty("java.io.tmpdir")),
+                new ai.philterd.workspace.service.DataSourceHostAllowList(hosts));
+    }
+
+    @Test
+    void s3CreateWithAnAllowedEndpointSavesAndAuditsIt() {
+        when(s3Repository.findFirstByNameIgnoreCase("minio")).thenReturn(Optional.empty());
+        final RedirectAttributes ra = flash();
+
+        allowing("minio").createS3("minio", " http://minio:9000 ", "bucket", "k/", "", "", ra);
+
+        assertNull(error(ra));
+        final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
+        verify(s3Repository).save(captor.capture());
+        assertEquals("http://minio:9000", captor.getValue().getEndpoint());
+        verify(auditLogService).log(eq("S3_DESTINATION_CREATE"), eq("S3Destination"), anyString(),
+                eq(Map.of("name", "minio", "endpoint", "http://minio:9000", "bucketName", "bucket",
+                        "bucketKey", "k/", "credentialsSet", false)));
+    }
+
+    @Test
+    void s3CreateWithoutAnEndpointMeansAmazonS3() {
+        when(s3Repository.findFirstByNameIgnoreCase("aws")).thenReturn(Optional.empty());
+        final RedirectAttributes ra = flash();
+
+        controller.createS3("aws", "   ", "bucket", "k/", "", "", ra);
+
+        final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
+        verify(s3Repository).save(captor.capture());
+        assertNull(captor.getValue().getEndpoint());
+    }
+
+    @Test
+    void s3CreateRefusesAPrivateEndpointNotOnTheAllowList() {
+        final RedirectAttributes ra = flash();
+
+        controller.createS3("internal", "http://10.0.0.5:9000", "bucket", "k/", "", "", ra);
+
+        assertEquals(AdminDestinationController.ENDPOINT_NOT_ALLOWED, error(ra));
+        verify(s3Repository, never()).save(any(S3Destination.class));
+    }
+
+    @Test
+    void s3EditChangesAndClearsTheEndpoint() {
+        final S3Destination existing = new S3Destination();
+        existing.setId("s1"); existing.setName("archive");
+        existing.setBucketName("bucket"); existing.setBucketKey("k/");
+        when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
+
+        allowing("minio").editS3("s1", "http://minio:9000", "bucket", "k/", "", "", null, flash());
+        assertEquals("http://minio:9000", existing.getEndpoint());
+
+        controller.editS3("s1", "", "bucket", "k/", "", "", null, flash());
+        assertNull(existing.getEndpoint(), "a blank endpoint switches the destination to Amazon S3");
+    }
+
+    @Test
+    void s3EditRefusesAnEndpointNotOnTheAllowListAndKeepsTheOldOne() {
+        final S3Destination existing = new S3Destination();
+        existing.setId("s1"); existing.setName("archive"); existing.setEndpoint("http://minio:9000");
+        existing.setBucketName("bucket"); existing.setBucketKey("k/");
+        when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
+        final RedirectAttributes ra = flash();
+
+        allowing("minio").editS3("s1", "http://169.254.169.254", "bucket", "k/", "", "", null, ra);
+
+        assertEquals(AdminDestinationController.ENDPOINT_NOT_ALLOWED, error(ra));
+        assertEquals("http://minio:9000", existing.getEndpoint());
+        verify(s3Repository, never()).save(any(S3Destination.class));
+    }
+
+    @Test
+    void s3TestPassesTheEndpointToTheTester() {
+        when(destinationTester.testS3("http://minio:9000", "bucket", "k/", "", ""))
+                .thenReturn(DestinationTester.TestResult.success("ok"));
+
+        controller.testS3("http://minio:9000", "bucket", "k/", "", "");
+
+        verify(destinationTester).testS3("http://minio:9000", "bucket", "k/", "", "");
     }
 
     // ====================================================================
@@ -458,7 +549,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "new-bucket", "new/", "", "", null, ra);
+        controller.editS3("s1", null, "new-bucket", "new/", "", "", null, ra);
 
         assertEquals("S3 destination \"s3-archive\" updated.", success(ra));
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
@@ -472,6 +563,7 @@ class AdminDestinationControllerTest {
         verify(auditLogService).log(eq("S3_DESTINATION_UPDATE"),
                 eq("S3Destination"), eq("s1"),
                 eq(Map.of("name", "s3-archive",
+                        "endpoint", "",
                         "bucketName", "new-bucket",
                         "bucketKey", "new/",
                         "credentialsChanged", false,
@@ -488,7 +580,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "bucket", "k/", "NEWAK", "NEWSK", null, ra);
+        controller.editS3("s1", null, "bucket", "k/", "NEWAK", "NEWSK", null, ra);
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());
@@ -498,6 +590,7 @@ class AdminDestinationControllerTest {
         verify(auditLogService).log(eq("S3_DESTINATION_UPDATE"),
                 eq("S3Destination"), eq("s1"),
                 eq(Map.of("name", "s3-archive",
+                        "endpoint", "",
                         "bucketName", "bucket",
                         "bucketKey", "k/",
                         "credentialsChanged", true,
@@ -514,7 +607,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "bucket", "k/", "", "", "true", ra);
+        controller.editS3("s1", null, "bucket", "k/", "", "", "true", ra);
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());
@@ -524,6 +617,7 @@ class AdminDestinationControllerTest {
         verify(auditLogService).log(eq("S3_DESTINATION_UPDATE"),
                 eq("S3Destination"), eq("s1"),
                 eq(Map.of("name", "s3-archive",
+                        "endpoint", "",
                         "bucketName", "bucket",
                         "bucketKey", "k/",
                         "credentialsChanged", true,
@@ -540,7 +634,7 @@ class AdminDestinationControllerTest {
         final RedirectAttributes ra = flash();
 
         // Even with credentials supplied, clear=true should win and null them out.
-        controller.editS3("s1", "bucket", "k/", "AKIA", "secret", "true", ra);
+        controller.editS3("s1", null, "bucket", "k/", "AKIA", "secret", "true", ra);
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());
@@ -556,7 +650,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "bucket", "k/", "AKIA", "", null, ra);
+        controller.editS3("s1", null, "bucket", "k/", "AKIA", "", null, ra);
 
         assertEquals("Provide both Access key and Secret key, leave both blank to keep existing, or check Clear credentials.",
                 error(ra));
@@ -572,7 +666,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "  ", "k/", "", "", null, ra);
+        controller.editS3("s1", null, "  ", "k/", "", "", null, ra);
 
         assertEquals("Bucket name is required.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -586,7 +680,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
         final RedirectAttributes ra = flash();
 
-        controller.editS3("s1", "bucket", "  ", "", "", null, ra);
+        controller.editS3("s1", null, "bucket", "  ", "", "", null, ra);
 
         assertEquals("Bucket key is required.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -597,7 +691,7 @@ class AdminDestinationControllerTest {
         when(s3Repository.findById("nope")).thenReturn(Optional.empty());
         final RedirectAttributes ra = flash();
 
-        controller.editS3("nope", "bucket", "k/", "", "", null, ra);
+        controller.editS3("nope", null, "bucket", "k/", "", "", null, ra);
 
         assertEquals("S3 destination not found.", error(ra));
         verify(s3Repository, never()).save(any());
@@ -694,24 +788,24 @@ class AdminDestinationControllerTest {
 
     @Test
     void s3TestEndpointPassesAllParamsAndReturnsSuccess() {
-        when(destinationTester.testS3("bucket", "k/", "AKIA", "secret"))
+        when(destinationTester.testS3(null, "bucket", "k/", "AKIA", "secret"))
                 .thenReturn(DestinationTester.TestResult.success("Test object written to s3://bucket/k/philter-workspace-test-1.txt."));
 
         final org.springframework.http.ResponseEntity<java.util.Map<String, Object>> resp =
-                controller.testS3("bucket", "k/", "AKIA", "secret");
+                controller.testS3(null, "bucket", "k/", "AKIA", "secret");
 
         assertEquals(Boolean.TRUE, resp.getBody().get("ok"));
         assertEquals("Test object written to s3://bucket/k/philter-workspace-test-1.txt.", resp.getBody().get("message"));
-        verify(destinationTester).testS3("bucket", "k/", "AKIA", "secret");
+        verify(destinationTester).testS3(null, "bucket", "k/", "AKIA", "secret");
     }
 
     @Test
     void s3TestEndpointReturnsFailureJson() {
-        when(destinationTester.testS3("bucket", "k/", null, null))
+        when(destinationTester.testS3(null, "bucket", "k/", null, null))
                 .thenReturn(DestinationTester.TestResult.failure("Could not write to S3: AccessDenied"));
 
         final org.springframework.http.ResponseEntity<java.util.Map<String, Object>> resp =
-                controller.testS3("bucket", "k/", null, null);
+                controller.testS3(null, "bucket", "k/", null, null);
 
         assertEquals(Boolean.FALSE, resp.getBody().get("ok"));
         assertEquals("Could not write to S3: AccessDenied", resp.getBody().get("error"));

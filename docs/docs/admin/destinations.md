@@ -15,8 +15,8 @@ Each batch can deliver its finalized documents to one destination. See
 
 ## Destination types
 
-The page is split into two tabs — **Local Directory** and **Amazon S3**
-— one per type. Click a tab to switch between them. The selected tab
+The page is split into two tabs, **Local Directory** and **S3-Compatible**,
+one per type. Click a tab to switch between them. The selected tab
 is reflected in the URL (`?tab=…`), so refreshing or sharing the URL
 preserves the tab. Names must be unique *within* a tab (case-insensitive)
 — so a Local Directory destination and an S3 destination can both be
@@ -36,14 +36,16 @@ No credentials — the directory is written with the application's process
 identity, so make sure the path exists, is a directory, and is writable by
 that user.
 
-### Amazon S3
+### S3-Compatible
 
-Writes finalized documents to an Amazon S3 bucket under the configured key
-prefix.
+Writes finalized documents to a bucket under the configured key prefix, on
+Amazon S3 or on an S3-compatible store such as MinIO, Cloudflare R2, or
+Backblaze B2.
 
 | Field        | Required | Notes                                                                                                                |
 | ------------ | -------- | -------------------------------------------------------------------------------------------------------------------- |
 | Name         | yes      | Unique among S3 destinations (case-insensitive)                                                                       |
+| Endpoint URL | no       | The S3-API endpoint of an S3-compatible store, with its scheme, for example `http://minio:9000`. Blank means Amazon S3. An endpoint without a scheme has no host to check and is refused. |
 | Bucket name  | yes      | The bucket to write to                                                                                                |
 | Bucket key   | yes      | Object-key prefix under which finalized documents are placed (e.g. `finalized/`)                                       |
 | Access key   | no       | Encrypted at rest                                                                                                     |
@@ -54,7 +56,17 @@ Leaving them blank means Philter Workspace uses whatever ambient AWS credentials
 application process has (environment variables, instance profile, shared
 credentials file, etc.). The listing table shows a **Credentials** badge
 that reads **Configured** if explicit credentials were stored, **Ambient**
-otherwise.
+otherwise, and an **Endpoint** column that reads **Amazon S3** when no
+endpoint is set.
+
+An endpoint's host is checked against the data-source host allow-list
+(`philter-workspace.data-sources.allowed-hosts`) when the destination is saved,
+edited, or tested, and again before every request, so a destination whose endpoint the
+allow-list no longer permits fails to deliver or export. Private network addresses, such
+as a MinIO server on the same network, must be listed. See
+[Trust model and host allow-list](data-sources.md#trust-model-and-host-allow-list).
+With an endpoint, Philter Workspace uses path-style requests
+(`<endpoint>/<bucket>/<key>`).
 
 #### Recommended IAM policy
 
@@ -112,16 +124,17 @@ What each Test does:
 | Type            | What the Test button does                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------- |
 | Local Directory | Writes a small file `philter-workspace-test-<epoch>.txt` to the configured directory.                      |
-| Amazon S3       | Puts a small text object at `<bucketKey>/philter-workspace-test-<epoch>.txt` in the configured bucket.     |
+| S3-Compatible   | Puts a small text object at `<bucketKey>/philter-workspace-test-<epoch>.txt` in the configured bucket, at the endpoint when one is set. |
 
 The test artifact is left behind so an operator can verify it landed where
 expected; clean it up by hand if you don't want test files lingering. Test
 does not save the destination, so it's safe to use repeatedly while you're
 tuning credentials or paths. **Test does not produce an audit-log entry.**
 
-For S3, Philter Workspace creates the SDK client with cross-region access enabled and
-defaults the initial region to `us-east-1`; the SDK redirects to the
-bucket's actual region as needed.
+For Amazon S3, Philter Workspace creates the SDK client with cross-region access
+enabled and defaults the initial region to `us-east-1`; the SDK redirects to the
+bucket's actual region as needed. With an endpoint, cross-region access is off
+and requests are signed for `us-east-1`.
 
 ## Editing a destination
 
@@ -132,8 +145,9 @@ destination if a different name is needed.
 
 For Local Directory, the only editable field is the directory path.
 
-For S3, the credential fields behave the same as on the data sources
-page:
+For S3, the endpoint, bucket name, and bucket key can be changed; clearing
+the endpoint switches the destination to Amazon S3. The credential fields
+behave the same as on the data sources page:
 
 - **Leave both blank** to keep the existing credentials untouched.
 - **Fill both** to replace the stored credentials (encrypted before save).
@@ -221,12 +235,12 @@ email and the affected destination's id and name:
 | `LOCAL_DESTINATION_CREATE`   | `LocalDirectoryDestination`  | Local directory destination added                                                                        |
 | `LOCAL_DESTINATION_UPDATE`   | `LocalDirectoryDestination`  | Local directory destination edited                                                                       |
 | `LOCAL_DESTINATION_DELETE`   | `LocalDirectoryDestination`  | Local directory destination removed                                                                      |
-| `S3_DESTINATION_CREATE`      | `S3Destination`              | S3 destination added; payload includes a `credentialsSet` boolean                                         |
-| `S3_DESTINATION_UPDATE`      | `S3Destination`              | S3 destination edited; payload includes `credentialsChanged` and `credentialsCleared` booleans            |
+| `S3_DESTINATION_CREATE`      | `S3Destination`              | S3 destination added; payload includes the `endpoint` (empty for Amazon S3) and a `credentialsSet` boolean |
+| `S3_DESTINATION_UPDATE`      | `S3Destination`              | S3 destination edited; payload includes the `endpoint` and `credentialsChanged` and `credentialsCleared` booleans |
 | `S3_DESTINATION_DELETE`      | `S3Destination`              | S3 destination removed                                                                                   |
 
 The `*_CREATE` and `*_UPDATE` entries record the connection details
-(directory path / bucket + key / queue URL) along with the credential
+(directory path, or endpoint, bucket, and key) along with the credential
 booleans noted above. Encrypted credential values themselves are **never
 logged**. The **Test** action does not produce its own audit event — it
 doesn't save anything.

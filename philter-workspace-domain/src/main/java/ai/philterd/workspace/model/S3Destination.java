@@ -30,6 +30,12 @@ public class S3Destination {
 
     private String bucketName;
 
+    /**
+     * Optional S3-API endpoint URL of an S3-compatible store, for example {@code http://minio:9000}. Null means
+     * Amazon S3. Checked against the data-source host allow-list on save and before every request (#96).
+     */
+    private String endpoint;
+
     /** Object-key prefix under which finalized documents will be written. */
     private String bucketKey;
 
@@ -55,6 +61,14 @@ public class S3Destination {
 
     public String getBucketName() { return bucketName; }
     public void setBucketName(final String bucketName) { this.bucketName = bucketName; }
+
+    /** "Amazon S3", or "S3-compatible" when the destination has an endpoint, for labels on pages and deliveries. */
+    public String kindLabel() {
+        return endpoint == null || endpoint.isBlank() ? "Amazon S3" : "S3-compatible";
+    }
+
+    public String getEndpoint() { return endpoint; }
+    public void setEndpoint(final String endpoint) { this.endpoint = endpoint; }
 
     public String getBucketKey() { return bucketKey; }
     public void setBucketKey(final String bucketKey) { this.bucketKey = bucketKey; }

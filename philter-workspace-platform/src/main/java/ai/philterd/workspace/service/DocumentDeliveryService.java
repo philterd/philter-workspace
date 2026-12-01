@@ -104,7 +104,7 @@ public class DocumentDeliveryService {
             out.add(new DestinationOption(TYPE_LOCAL + ":" + d.getId(), label(TYPE_LOCAL, d.getName())));
         }
         for (S3Destination d : s3Repository.findAll(PageRequest.of(0, 500, Sort.by("name")))) {
-            out.add(new DestinationOption(TYPE_S3 + ":" + d.getId(), label(TYPE_S3, d.getName())));
+            out.add(new DestinationOption(TYPE_S3 + ":" + d.getId(), d.kindLabel() + ": " + d.getName()));
         }
         return out;
     }
@@ -112,8 +112,7 @@ public class DocumentDeliveryService {
     /** The batch's destination as "type: name", or null when it has none or the destination no longer exists. */
     public String describe(final Batch batch) {
         if (batch == null || batch.getDestinationType() == null || batch.getDestinationId() == null) return null;
-        final String name = destinationName(batch.getDestinationType(), batch.getDestinationId());
-        return name == null ? null : label(batch.getDestinationType(), name);
+        return describe(batch.getDestinationType(), batch.getDestinationId());
     }
 
     /** True when {@code type} and {@code id} name a configured destination. */
@@ -191,12 +190,13 @@ public class DocumentDeliveryService {
         final String type = batch == null ? null : batch.getDestinationType();
         final String id = batch == null ? null : batch.getDestinationId();
         final String name = type == null || id == null ? null : destinationName(type, id);
-        if (name == null) {
+        final String described = name == null ? null : describe(type, id);
+        if (described == null) {
             // Nothing to retry against: the batch no longer has a destination, or it was removed.
             fail(document, type, id, null, attempt, "The batch has no destination, or it was removed.", true);
             return;
         }
-        document.setDeliveryDestination(label(type, name));
+        document.setDeliveryDestination(described);
         final String redacted = document.getRedactedText();
         if (redacted == null) {
             // Never fall back to the original text.
@@ -281,8 +281,21 @@ public class DocumentDeliveryService {
         return null;
     }
 
+    /** The destination as "type: name", or null when it no longer exists. An S3 destination's type says whether it
+     * is Amazon S3 or S3-compatible (#96). */
+    private String describe(final String type, final String id) {
+        if (TYPE_LOCAL.equals(type)) {
+            return localRepository.findById(id).map(d -> label(TYPE_LOCAL, d.getName())).orElse(null);
+        }
+        if (TYPE_S3.equals(type)) {
+            return s3Repository.findById(id).map(d -> d.kindLabel() + ": " + d.getName()).orElse(null);
+        }
+        return null;
+    }
+
+    /** The label for a destination of {@code type}; for a removed S3 destination, which kind it was is unknown. */
     private static String label(final String type, final String name) {
-        return (TYPE_S3.equals(type) ? "Amazon S3" : "Local directory") + ": " + name;
+        return (TYPE_S3.equals(type) ? "S3" : "Local directory") + ": " + name;
     }
 
     private static String sha256(final byte[] bytes) {

@@ -71,7 +71,7 @@ class AdminDestinationCredentialEncryptionTest {
                 localRepository, s3Repository,
                 auditLogService, cipher,
                 mock(DestinationTester.class),
-                mock(ai.philterd.workspace.repository.BatchRepository.class), new ai.philterd.workspace.service.LocalDirectoryRoots(System.getProperty("java.io.tmpdir")));
+                mock(ai.philterd.workspace.repository.BatchRepository.class), new ai.philterd.workspace.service.LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new ai.philterd.workspace.service.DataSourceHostAllowList(""));
     }
 
     private static RedirectAttributes flash() { return new RedirectAttributesModelMap(); }
@@ -84,7 +84,7 @@ class AdminDestinationCredentialEncryptionTest {
     void s3CreatePersistsRealCiphertext() {
         when(s3Repository.findFirstByNameIgnoreCase(any())).thenReturn(Optional.empty());
 
-        controller.createS3("archive", "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
+        controller.createS3("archive", null, "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());
@@ -110,8 +110,8 @@ class AdminDestinationCredentialEncryptionTest {
     void s3CreateProducesDifferentCiphertextEachTimeForSamePlaintext() {
         when(s3Repository.findFirstByNameIgnoreCase(any())).thenReturn(Optional.empty());
 
-        controller.createS3("a", "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
-        controller.createS3("b", "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
+        controller.createS3("a", null, "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
+        controller.createS3("b", null, "bucket", "k/", ACCESS_KEY, SECRET_KEY, flash());
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository, org.mockito.Mockito.times(2)).save(captor.capture());
@@ -140,7 +140,7 @@ class AdminDestinationCredentialEncryptionTest {
         existing.setEncryptedSecretKey(cipher.encrypt("OLD-SK"));
         when(s3Repository.findById("s1")).thenReturn(Optional.of(existing));
 
-        controller.editS3("s1", "bucket", "k/", ACCESS_KEY, SECRET_KEY, null, flash());
+        controller.editS3("s1", null, "bucket", "k/", ACCESS_KEY, SECRET_KEY, null, flash());
 
         final ArgumentCaptor<S3Destination> captor = ArgumentCaptor.forClass(S3Destination.class);
         verify(s3Repository).save(captor.capture());

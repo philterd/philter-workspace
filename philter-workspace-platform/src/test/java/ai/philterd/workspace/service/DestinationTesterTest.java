@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class DestinationTesterTest {
 
-    private final DestinationTester tester = new DestinationTester(new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")));
+    private final DestinationTester tester = new DestinationTester(new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), new DataSourceHostAllowList(""));
 
     // --- Local directory ----------------------------------------------------
 
@@ -96,23 +96,31 @@ class DestinationTesterTest {
 
     @Test
     void s3RejectsBlankBucket() {
-        final DestinationTester.TestResult result = tester.testS3("", "k/", null, null);
+        final DestinationTester.TestResult result = tester.testS3(null, "", "k/", null, null);
         assertFalse(result.isOk());
         assertEquals("Bucket name is required.", result.getError());
     }
 
     @Test
     void s3RejectsBlankBucketKey() {
-        final DestinationTester.TestResult result = tester.testS3("bucket", "", null, null);
+        final DestinationTester.TestResult result = tester.testS3(null, "bucket", "", null, null);
         assertFalse(result.isOk());
         assertEquals("Bucket key is required.", result.getError());
     }
 
     @Test
     void s3RejectsHalfSuppliedCredentials() {
-        final DestinationTester.TestResult result = tester.testS3("bucket", "k/", "AKIA", "");
+        final DestinationTester.TestResult result = tester.testS3(null, "bucket", "k/", "AKIA", "");
         assertFalse(result.isOk());
         assertEquals("Provide both Access key and Secret key, or leave both blank.", result.getError());
+    }
+
+    @Test
+    void s3RefusesAnEndpointNotOnTheAllowList() {
+        // #96: a private address not on the list is refused before any request.
+        final DestinationTester.TestResult result = tester.testS3("http://127.0.0.1:9000", "bucket", "k/", null, null);
+        assertFalse(result.isOk());
+        assertEquals(DestinationWriter.ENDPOINT_NOT_ALLOWED, result.getError());
     }
 
 }

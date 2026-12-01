@@ -14,12 +14,7 @@ import ai.philterd.workspace.model.S3Destination;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
@@ -42,15 +37,21 @@ public class DestinationWriter {
 
     private static final Logger LOG = LoggerFactory.getLogger(DestinationWriter.class);
 
-    private static final Region DEFAULT_S3_REGION = Region.US_EAST_1;
+
+    /** Why an S3 destination's endpoint was refused. */
+    static final String ENDPOINT_NOT_ALLOWED = "S3 endpoint host is not permitted by the data-source host allow-list"
+            + " (philter-workspace.data-sources.allowed-hosts). Private network addresses must be listed there.";
 
     private final SymmetricCipher symmetricCipher;
 
     private final LocalDirectoryRoots roots;
+    private final DataSourceHostAllowList hostAllowList;
 
-    public DestinationWriter(final SymmetricCipher symmetricCipher, final LocalDirectoryRoots roots) {
+    public DestinationWriter(final SymmetricCipher symmetricCipher, final LocalDirectoryRoots roots,
+                             final DataSourceHostAllowList hostAllowList) {
         this.symmetricCipher = symmetricCipher;
         this.roots = roots;
+        this.hostAllowList = hostAllowList;
     }
 
     /**
@@ -193,9 +194,9 @@ public class DestinationWriter {
     }
 
     /**
-     * Uploads {@code payload} to {@code s3://<bucket>/<bucketKey>/<filename>}. Credentials
-     * come from the destination's encrypted access/secret pair when set, otherwise from
-     * the application's ambient AWS credentials chain.
+     * Uploads {@code payload} to {@code s3://<bucket>/<bucketKey>/<filename>}, on Amazon S3 or the destination's
+     * S3-compatible endpoint. Credentials come from the destination's encrypted access/secret pair when set,
+     * otherwise from the application's ambient AWS credentials chain.
      */
     public Result writeS3(final S3Destination destination,
                           final String filename,
@@ -227,14 +228,15 @@ public class DestinationWriter {
         if (destination.getBucketName() == null || destination.getBucketName().isBlank()) {
             return Result.failure("S3 destination has no bucket name.");
         }
+        // #96: checked here for a clear error, and again before every request, since the endpoint or the allow-list
+        // may have changed since the destination was saved.
+        if (S3Clients.hasEndpoint(destination.getEndpoint()) && !hostAllowList.isAllowed(destination.getEndpoint())) {
+            return Result.failure(ENDPOINT_NOT_ALLOWED);
+        }
         final String objectKey = joinKey(destination.getBucketKey(), filename);
         final String access = decryptOrEmpty(destination.getEncryptedAccessKey());
         final String secret = decryptOrEmpty(destination.getEncryptedSecretKey());
-        try (S3Client s3 = S3Client.builder()
-                .region(DEFAULT_S3_REGION)
-                .credentialsProvider(credentialsFor(access, secret))
-                .crossRegionAccessEnabled(true)
-                .build()) {
+        try (S3Client s3 = S3Clients.build(access, secret, destination.getEndpoint(), hostAllowList)) {
             s3.putObject(PutObjectRequest.builder()
                             .bucket(destination.getBucketName())
                             .key(objectKey)
@@ -258,13 +260,6 @@ public class DestinationWriter {
             LOG.warn("Could not decrypt destination credential, falling back to ambient AWS credentials.");
             return "";
         }
-    }
-
-    private static AwsCredentialsProvider credentialsFor(final String accessKey, final String secretKey) {
-        if (accessKey != null && !accessKey.isEmpty() && secretKey != null && !secretKey.isEmpty()) {
-            return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
-        }
-        return DefaultCredentialsProvider.create();
     }
 
     private static String joinKey(final String prefix, final String filename) {
