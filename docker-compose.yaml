@@ -109,7 +109,7 @@ services:
       - philter-workspace
 
   philter:
-    image: philterd/philter:${PHILTER_VERSION:-4.0.0}
+    image: philterd/philter:${PHILTER_VERSION:-4.0.1}
     container_name: philter-workspace-philter
     environment:
       - STORAGE_TYPE=sqlite

@@ -62,7 +62,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Sign-in through Philter, end to end: the real Philter Workspace (SQLite, in-memory sessions) against a
- * {@code philterd/philter:4.0.0} container with password sign-in enabled. Needs Docker; runs in
+ * {@code philterd/philter} container ({@link #PHILTER_VERSION}) with password sign-in enabled. Needs Docker; runs in
  * {@code mvn verify}.
  *
  * <p>Philter runs with a one-minute idle timeout for session keys and Philter Workspace checks the key on every
@@ -91,7 +91,10 @@ class PhilterSignInIT {
     private static final String ADMIN_PASSWORD = "admin-" + HexFormat.of().formatHex(bytes(12));
     private static final AtomicInteger ADDRESSES = new AtomicInteger(1);
 
-    static final GenericContainer<?> PHILTER = new GenericContainer<>("philterd/philter:4.0.0")
+    /** The Philter release the compose files default to. Update all three together. */
+    static final String PHILTER_VERSION = "4.0.1";
+
+    static final GenericContainer<?> PHILTER = new GenericContainer<>("philterd/philter:" + PHILTER_VERSION)
             .withExposedPorts(8080)
             .withEnv("PHILTER_ENCRYPTION_KEY", Base64.getEncoder().encodeToString(bytes(32)))
             .withEnv("PHILTER_BOOTSTRAP_API_KEY", BOOTSTRAP_KEY)
@@ -1014,7 +1017,7 @@ class PhilterSignInIT {
 
         final String error = mockMvc.perform(post("/admin/philter/test").session(session).with(csrf()).with(from(address)))
                 .andExpect(redirectedUrl("/admin/philter")).andReturn().getFlashMap().get("error").toString();
-        assertTrue(error.contains("Philter 4.0.0") && error.contains("belongs to a Philter administrator"), error);
+        assertTrue(error.contains("Philter " + PHILTER_VERSION) && error.contains("belongs to a Philter administrator"), error);
 
         final String page = mockMvc.perform(get("/admin/philter").session(session).with(from(address)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

@@ -30,7 +30,9 @@ public class LocalDirectoryRoots {
 
     /** Why a directory was refused, for the admin pages and job errors. */
     public static final String NOT_ALLOWED = "The directory is not under an allowed root. Local Directory sources and"
-            + " destinations must be existing folders under philter-workspace.local-directory.allowed-roots.";
+            + " destinations must be existing folders under one of the roots in"
+            + " PHILTER_WORKSPACE_LOCAL_DIRECTORY_ALLOWED_ROOTS (philter-workspace.local-directory.allowed-roots),"
+            + " which is unset by default.";
 
     private final List<String> configured;
 

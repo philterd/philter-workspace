@@ -30,7 +30,8 @@ PHILTER_WORKSPACE_STORE=mongodb docker compose -f docker-compose.yaml --profile 
 
 `mvn verify` runs the integration tests (`*IT`, with Maven Failsafe) as well as
 the unit tests. `PhilterSignInIT` starts the real Philter Workspace on SQLite with in-memory
-sessions against a `philterd/philter:4.0.0` container, started with
+sessions against a `philterd/philter` container (the release in its
+`PHILTER_VERSION`), started with
 Testcontainers, and covers sign-in through Philter, MFA, forced password change,
 expiry, revocation, sign-out, the Users page, Admin → Philter's key check, and
 redaction through that Philter. It takes about a minute and a
@@ -154,6 +155,16 @@ trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL philter-wo
 
 Suppress a finding that cannot be acted on in `.trivyignore`, with a reason and a
 date to revisit.
+
+## Release checklist
+
+- [ ] Set the release version in the root `pom.xml` and every module's parent version.
+- [ ] Update the Philter release Philter Workspace runs with to Philter's current release
+      (`gh release list -R philterd/philter`), in all three places: the
+      `${PHILTER_VERSION:-…}` default in `docker-compose.yaml` and `docker-compose.prod.yaml`,
+      and `PHILTER_VERSION` in `PhilterSignInIT`.
+- [ ] `mvn verify` passes, including `PhilterSignInIT` against that Philter release.
+- [ ] `./build-image.sh`, then `./push-image.sh` from a machine holding the Docker Hub credential.
 
 ## Architectural patterns to match
 
