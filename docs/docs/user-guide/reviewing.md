@@ -187,22 +187,33 @@ detections, every one unreviewed, then **Submit blind review** once each is
 accepted or refused. Your copy never changes the document's spans or its
 decision. See [Reviewer experience](../admin/batches.md#reviewer-experience).
 
-It also has Approve / Reject / Unapprove buttons. These set the *document's*
-status:
+It also has Approve / Reject / Unapprove / Finalize buttons. These set the
+*document's* status:
 
-- **Approve** — records your approval and returns you to the queue (or
-  jumps to the next document if your "advance to next on approve or
-  reject" preference is on). Whether the document moves to `APPROVED`
-  immediately depends on the batch's [approval rule sets](../admin/rules.md):
-  if dual approval is required and you're the first approver, the document
-  stays in `REVIEW_REQUIRED` until a second different reviewer approves. A rule
-  set can reserve that second approval for an
-  [approver](../reference/roles.md#approvers) of the group.
+- **Approve**: records your approval. Whether the document moves to
+  `APPROVED` immediately depends on the batch's
+  [approval rule sets](../admin/rules.md): if dual approval is required and
+  you're the first approver, the document stays in `REVIEW_REQUIRED` until a
+  second different reviewer approves. A rule set can reserve that second
+  approval for an [approver](../reference/roles.md#approvers) of the group.
+  When your approval makes the document `APPROVED`, you stay on its review
+  page, where you can **Finalize** it, since an approved document leaves the
+  queue. Otherwise, and for a document awaiting
+  [blind double review](../admin/batches.md#blind-double-review), you return
+  to the dashboard, or go to the next document if your "advance to next on
+  approve or reject" preference is on.
 - **Reject** — moves the document to `REJECTED`. Like Approve, it returns
   to the queue by default and jumps to the next document if your
   advance-to-next preference is on.
 - **Unapprove** / **Unreject** — only shown for already-decided documents;
   flips the document back to `REVIEW_REQUIRED` so it can be re-reviewed.
+- **Finalize**: shown on an `APPROVED` document, except to auditors and while
+  a [blind double review](../admin/batches.md#blind-double-review) is not yet
+  reconciled. After a confirmation, it moves the document to `FINALIZED`,
+  renders its redacted text, issues its certificate of redaction, and
+  delivers it to the batch's destination if it has one. A finalized document
+  cannot be changed. The same finalization is available through
+  `POST /api/v1/documents/{id}/finalize`.
 
 ## Focus mode
 

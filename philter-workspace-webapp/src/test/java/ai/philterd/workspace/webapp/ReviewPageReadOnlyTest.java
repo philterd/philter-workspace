@@ -192,6 +192,35 @@ class ReviewPageReadOnlyTest extends WebMvcSliceMocks {
         verify(documentLockService, never()).acquire(anyString(), anyString());
     }
 
+    @Test
+    void anApprovedDocumentCanBeFinalizedFromItsReviewPage() throws Exception {
+        // #95: approved documents leave the queue, so the review page holds Finalize.
+        assertFalse(page("USER").contains("id=\"finalizeForm\""), "not before the document is approved");
+
+        document.setStatus("APPROVED");
+        final String reviewer = page("USER");
+        assertTrue(reviewer.contains("id=\"finalizeForm\""), reviewer);
+        assertTrue(reviewer.contains("action=\"/review/d1/finalize\""), "posts to the finalize handler");
+        assertTrue(reviewer.contains("data-confirm-message=\"Finalize this document?"), "confirmed first");
+        assertTrue(reviewer.contains("form.getAttribute('data-confirm-message')"), "by a script, not an inline handler");
+
+        assertFalse(page("AUDITOR").contains("id=\"finalizeForm\""), "auditors are read-only");
+    }
+
+    @Test
+    void finalizeIsHiddenUntilABlindDoubleReviewIsReconciled() throws Exception {
+        // Both reviews recorded, not yet reconciled: the page shows the record, without Finalize.
+        approvedForBlindReview();
+        document.setSecondReviewer("second@example.com");
+        document.setSecondReviewSpans(new java.util.ArrayList<>());
+        final String waiting = page("ADMIN");
+        assertTrue(waiting.contains("Decision recorded:"), "the record view, where Finalize would be");
+        assertFalse(waiting.contains("id=\"finalizeForm\""), "the reviews are not reconciled yet");
+
+        document.setDoubleReviewReconciledAt(java.time.Instant.now());
+        assertTrue(page("ADMIN").contains("id=\"finalizeForm\""), "once reconciled it can be finalized");
+    }
+
     /** Approved by another reviewer and selected for blind double review (#86). */
     private void approvedForBlindReview() {
         document.setStatus("APPROVED");

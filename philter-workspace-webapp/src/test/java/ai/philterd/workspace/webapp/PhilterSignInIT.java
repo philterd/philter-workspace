@@ -1345,6 +1345,68 @@ class PhilterSignInIT {
         assertTrue(tooMany != few && tooMany >= 400, "150 parts are refused by Tomcat: " + tooMany);
     }
 
+    /** The CSRF token the page publishes for its scripts, as {@code queue.html} reads it. */
+    private static String csrfMeta(final String html) {
+        final java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<meta name=\"_csrf\" content=\"([^\"]+)\"").matcher(html);
+        assertTrue(m.find(), "the page publishes a CSRF token");
+        return m.group(1);
+    }
+
+    @Test
+    void documentsToReviewRendersAndADocumentIsFinalizedFromIt() throws Exception {
+        // #95: Documents to Review failed to render, and it held the only Finalize button; Finalize is now on the review
+        // page as well.
+        final MockHttpSession admin = new MockHttpSession();
+        final String adminAddress = newAddress();
+        assertEquals("/", signIn(admin, adminAddress, "admin", ADMIN_PASSWORD).getResponse().getRedirectedUrl());
+        final String password = password();
+        final String username = createSignedUpUser("queue", password);
+        final MockHttpSession reviewer = new MockHttpSession();
+        final String reviewerAddress = newAddress();
+        assertEquals("/", signIn(reviewer, reviewerAddress, username, password).getResponse().getRedirectedUrl());
+        final String reviewerPage = mockMvc.perform(get("/queue").session(reviewer).with(from(reviewerAddress)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(reviewerPage.contains("id=\"auditTrailCsv\""), "only administrators and auditors export");
+        assertTrue(reviewerPage.contains("[ ['auditTrailCsv', 'csv'], ['auditTrailJson', 'json'] ]"),
+                "the script is served as written");
+
+        final ai.philterd.workspace.model.Batch batch = new ai.philterd.workspace.model.Batch();
+        batch.setId(java.util.UUID.randomUUID().toString());
+        batch.setName("Queue finalize " + batch.getId());
+        batchRepository.save(batch);
+        final ai.philterd.workspace.model.Document queued =
+                ingestQueueService.enqueueText(batch, "notice.txt", "Write to jdoe@example.com about the claim.", 2);
+        drainUntilDone(queued.getId());
+        for (ai.philterd.workspace.model.Span span : spanRepository.findByDocumentId(queued.getId())) {
+            span.setStatus("APPROVED");
+            spanRepository.save(span);
+        }
+        // The approval that makes it APPROVED stays on its review page, where Finalize is.
+        mockMvc.perform(post("/review/" + queued.getId() + "/approve").session(admin).with(csrf())
+                .with(from(adminAddress))).andExpect(redirectedUrl("/review/" + queued.getId()));
+        assertEquals("APPROVED", documentRepository.findById(queued.getId()).orElseThrow().getStatus());
+
+        // The administrator's queue renders too, with the audit trail export whose script broke the page.
+        final String queuePage = mockMvc.perform(get("/queue").session(admin).with(from(adminAddress)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(queuePage.contains("id=\"auditTrailCsv\""), "administrators can export the audit trail");
+        assertFalse(csrfMeta(queuePage).isEmpty());
+
+        // On that page, as a browser would submit its Finalize form.
+        final String review = mockMvc.perform(get("/review/" + queued.getId()).session(admin).with(from(adminAddress)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        final java.util.regex.Matcher form = java.util.regex.Pattern.compile(
+                "<form id=\"finalizeForm\"[^>]*action=\"([^\"]+)\"[\\s\\S]*?</form>").matcher(review);
+        assertTrue(form.find(), "the review page offers Finalize");
+        assertEquals("/review/" + queued.getId() + "/finalize", form.group(1));
+        mockMvc.perform(post(form.group(1)).param("_csrf", hidden(form.group(), "_csrf"))
+                .session(admin).with(from(adminAddress))).andExpect(status().is3xxRedirection());
+        final ai.philterd.workspace.model.Document finalized = documentRepository.findById(queued.getId()).orElseThrow();
+        assertEquals("FINALIZED", finalized.getStatus());
+        assertFalse(finalized.getRedactedText().contains("jdoe@example.com"), finalized.getRedactedText());
+    }
+
     @Test
     void finalizingThroughTheApiIssuesACertificateAndAuditsItLikeTheReviewPage() throws Exception {
         final ai.philterd.workspace.model.Batch batch = new ai.philterd.workspace.model.Batch();

@@ -1,8 +1,17 @@
 # Document Queue
 
 The **Document Queue** (linked from the sidebar) is your starting point as a
-reviewer. It lists every document you have access to, ordered by risk score
-(highest risk first) by default, so you can work top-down.
+reviewer. It lists the documents you have access to that are waiting for a
+decision, ordered by risk score (highest risk first) by default, so you can
+work top-down.
+
+An `APPROVED` or `REJECTED` document leaves the queue, except under
+[Blind Double Review](#blind-double-review). Finalize an approved document from
+its [review page](reviewing.md#document-level-actions): the approval that makes
+a document `APPROVED` leaves you on that page. To come back to it later, use
+**Previous** and **Next** on another review page in the batch (unless your
+[preferences](settings.md) skip accepted and rejected documents), or
+**Search** when full-text search is on.
 
 ## Columns
 

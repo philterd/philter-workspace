@@ -464,6 +464,15 @@
                                     Unapprove
                                 </button>
                             </form>
+                            <!-- Finalizing an approved document (#95). Confirmed by the script at the end of the page. -->
+                            <form id="finalizeForm" th:if="${document.status == 'APPROVED' and !readOnly and finalizeRefusal == null}"
+                                  th:action="@{/review/{id}/finalize(id=${document.id})}" method="post" class="inline"
+                                  data-confirm-message="Finalize this document? Its redacted text and certificate of redaction are issued, and it can no longer be changed.">
+                                <button type="submit"
+                                        class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition duration-200">
+                                    Finalize
+                                </button>
+                            </form>
                             <form th:if="${document.status == 'REJECTED' and !readOnly}"
                                   th:action="@{/review/{id}/unreject(id=${document.id})}" method="post" class="inline">
                                 <button type="submit"
@@ -503,7 +512,9 @@
             <div th:if="${document.status == 'APPROVED' and blindView == 'RECORD'}"
                  class="focus-hide mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 This document is <span class="font-semibold">APPROVED</span> and its PII spans are locked.
-                Click <span class="font-semibold">Unapprove</span> above to add, edit, or remove spans.
+                Click <span class="font-semibold">Unapprove</span> above to add, edit, or remove spans<span
+                    th:if="${!readOnly and finalizeRefusal == null}">, or <span class="font-semibold">Finalize</span>
+                to issue its redacted text and certificate</span>.
             </div>
 
             <div th:if="${document.status == 'REJECTED' and blindView == 'RECORD'}"
@@ -2997,6 +3008,17 @@
         }
     })();
     /*]]>*/
+</script>
+<script th:nonce="${cspNonce}">
+    // Finalize cannot be undone, so it is confirmed first (#95). A listener rather than an inline onsubmit, which the
+    // page's CSP refuses.
+    (function () {
+        const form = document.getElementById('finalizeForm');
+        if (!form) return;
+        form.addEventListener('submit', e => {
+            if (!window.confirm(form.getAttribute('data-confirm-message'))) e.preventDefault();
+        });
+    })();
 </script>
 </body>
 </html>

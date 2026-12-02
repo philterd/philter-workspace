@@ -577,6 +577,8 @@ public class ReviewViewController {
         model.addAttribute("blindMayManage", manager);
         model.addAttribute("blindAwaitingReconciliation", BlindDoubleReviewService.awaitingReconciliation(document));
         model.addAttribute("blindMayReconcile", blindReview.mayReconcile(authentication, document));
+        // Why an APPROVED document cannot be finalized yet, or null: the Finalize button is hidden while it applies.
+        model.addAttribute("finalizeRefusal", BlindDoubleReviewService.finalizationRefusal(document));
         // Who is doing the blind review is shown to those who can release it.
         model.addAttribute("blindReviewer", manager && document.getSecondReviewer() != null
                 ? document.getSecondReviewer() : "");
@@ -795,6 +797,15 @@ public class ReviewViewController {
                             + (required - acquired == 1 ? "" : "s")
                             + " needed from a different reviewer.");
             return "redirect:/";
+        }
+
+        // #95: the approval that makes the document APPROVED stays on its review page, which holds Finalize: the
+        // document leaves the queue, so moving on would leave no direct way back to it. Not while a blind double review
+        // keeps it from being finalized.
+        if (BlindDoubleReviewService.finalizationRefusal(document) == null) {
+            redirectAttributes.addFlashAttribute("success",
+                    "Document approved. Finalize it when it is ready, or Unapprove it to change its spans.");
+            return "redirect:/review/" + documentId;
         }
 
         final UserSettings settings = userSettingsService.loadForEmail(email);

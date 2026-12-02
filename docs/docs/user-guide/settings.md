@@ -23,7 +23,10 @@ happens when you approve or reject a document.
 - **Automatically go to the next document when a document is approved or
   rejected** — when on, hitting Approve *or* Reject takes you straight to
   the next document (respecting the skip-accepted-and-rejected setting).
-  Falls back to the queue if there is no next document.
+  Without a next document, an approval returns you to the dashboard and a
+  rejection to the queue. The approval that makes a document `APPROVED` is
+  the exception: you stay on its review page to
+  [finalize](reviewing.md#document-level-actions) it.
 - **Sort documents when reviewing by** — controls the order Previous/Next walk through
   documents in the batch. All three options use a stable tie-break on
   document id so the order is the same every time you open the page.

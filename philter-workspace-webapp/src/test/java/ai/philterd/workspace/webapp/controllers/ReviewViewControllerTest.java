@@ -16,6 +16,7 @@ import ai.philterd.workspace.model.FinalizationPolicy;
 import ai.philterd.workspace.model.Location;
 import ai.philterd.workspace.model.RedactionCertificate;
 import ai.philterd.workspace.model.Span;
+import ai.philterd.workspace.model.UserSettings;
 import ai.philterd.workspace.repository.BatchRepository;
 import ai.philterd.workspace.repository.ComplianceProfileRepository;
 import ai.philterd.workspace.repository.DocumentRepository;
@@ -780,6 +781,48 @@ class ReviewViewControllerTest {
         order.verify(documentRepository).save(any(Document.class));
         order.verify(documentLockService).release(eq("d1"), eq("admin@x.com"));
         order.verify(auditLogService).log(eq("DOCUMENT_APPROVAL"), any(), eq("d1"), any());
+    }
+
+    // ---- after the final approval (#95) ----
+
+    private static UserSettings advancingToNext() {
+        final UserSettings settings = new UserSettings();
+        settings.setAdvanceToNextOnApprove(true);
+        return settings;
+    }
+
+    @Test
+    void theFinalApprovalStaysOnTheReviewPageWhereFinalizeIs() {
+        // Even with advance-to-next on, a second document waiting in the batch: the approved document leaves the
+        // queue, and its review page is where it is finalized.
+        final Document d = reviewableDoc("d1");
+        final Document next = approvedDoc("d2", "b1", "next");
+        next.setStatus("REVIEW_REQUIRED");
+        when(documentRepository.findByBatchId("b1")).thenReturn(new java.util.ArrayList<>(List.of(d, next)));
+        when(userSettingsService.loadForEmail(anyString())).thenReturn(advancingToNext());
+        final RedirectAttributes ra = flash();
+
+        assertEquals("redirect:/review/d1", controller.approve("d1", admin(), ra));
+        assertEquals("APPROVED", d.getStatus());
+        assertEquals("Document approved. Finalize it when it is ready, or Unapprove it to change its spans.",
+                ra.getFlashAttributes().get("success"));
+    }
+
+    @Test
+    void anApprovalThatDoesNotCompleteTheDocumentMovesOnAsBefore() {
+        approverDoc();
+        assertEquals("redirect:/", controller.approve("d1", userIn("rob@x.com"), flash()));
+    }
+
+    @Test
+    void theFinalApprovalOfADocumentAwaitingBlindDoubleReviewMovesOnAsBefore() {
+        // It cannot be finalized until its second review is recorded and reconciled, so there is no Finalize to stay for.
+        final Document d = reviewableDoc("d1");
+        d.setDoubleReview(true);
+        when(userSettingsService.loadForEmail(anyString())).thenReturn(new UserSettings());
+
+        assertEquals("redirect:/", controller.approve("d1", admin(), flash()));
+        assertEquals("APPROVED", d.getStatus());
     }
 
     @SuppressWarnings("unchecked")

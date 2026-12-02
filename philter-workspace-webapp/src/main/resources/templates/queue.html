@@ -761,7 +761,9 @@
                 if (!auditDocumentId) return;
                 window.location.href = `/api/v1/documents/${encodeURIComponent(auditDocumentId)}/history.csv`;
             });
-            for (const [id, format] of [['auditTrailCsv', 'csv'], ['auditTrailJson', 'json']]) {
+            // Keep the space after the outer bracket: two opening brackets together are a Thymeleaf inlined
+            // expression, even in a script, and the page fails to render (#95).
+            for (const [id, format] of [ ['auditTrailCsv', 'csv'], ['auditTrailJson', 'json'] ]) {
                 const link = document.getElementById(id);
                 if (!link) continue;
                 link.addEventListener('click', (e) => {
