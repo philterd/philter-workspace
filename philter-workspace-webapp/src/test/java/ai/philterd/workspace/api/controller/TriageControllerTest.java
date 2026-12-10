@@ -46,6 +46,7 @@ class TriageControllerTest {
     private SpanRepository spanRepository;
     private TestDoubles.FakeUserGroups userGroupsService;
     private BatchAccessService batchAccessService;
+    private ai.philterd.workspace.service.DocumentNameSearch documentNames;
     private TriageController controller;
 
     @BeforeEach
@@ -57,10 +58,11 @@ class TriageControllerTest {
         userGroupsService = TestDoubles.userGroups();
         batchAccessService = mock(BatchAccessService.class);
         when(batchAccessService.allowedBatchIds(any())).thenReturn(Set.of());
+        documentNames = mock(ai.philterd.workspace.service.DocumentNameSearch.class);
         controller = new TriageController(documentRepository, batchRepository, spanRepository,
                 userGroupsService, new ApprovalRuleEvaluator(), batchAccessService,
                 new ai.philterd.workspace.webapp.ui.BatchLabels(org.mockito.Mockito.mock(ai.philterd.workspace.repository.GroupRepository.class)),
-                mock(ai.philterd.workspace.service.BlindDoubleReviewService.class));
+                mock(ai.philterd.workspace.service.BlindDoubleReviewService.class), documentNames);
     }
 
     private static Batch batch(final String id, final String groupId, final String name, final double documentThreshold) {
@@ -125,13 +127,45 @@ class TriageControllerTest {
         when(documentRepository.findByStatusNotIn(any(), any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        controller.getQueue(0, 10, null, null, null, false, "filename", "asc",
+        controller.getQueue(0, 10, null, null, null, false, "priority", "asc",
                 TestAuth.admin("admin@example.com"));
 
         final ArgumentCaptor<PageRequest> captor = ArgumentCaptor.forClass(PageRequest.class);
         verify(documentRepository).findByStatusNotIn(any(), captor.capture());
-        final Sort.Order order = captor.getValue().getSort().getOrderFor("filename");
+        final Sort.Order order = captor.getValue().getSort().getOrderFor("priority");
         assertEquals(Sort.Direction.ASC, order.getDirection());
+    }
+
+    @Test
+    void aFilenameSortOrFilterIsNeverSentToTheDatabase() {
+        // #70: filenames are encrypted at rest, so the database would compare ciphertext.
+        when(documentNames.find(any(), any(), any(), anyString(), any()))
+                .thenReturn(new PageImpl<>(List.of(doc("d1", "b1", "REVIEW_REQUIRED", 0.5)), PageRequest.of(0, 10), 1));
+        when(batchAccessService.allowedBatchIds(any())).thenReturn(Set.of("b1", "b2"));
+        final Set<String> ingestQueue = Set.of("PENDING", "PROCESSING");
+
+        // Sorted by filename, as an administrator: every batch.
+        final Page<Map<String, Object>> page = controller.getQueue(0, 10, null, null, null, false, "filename", "asc",
+                TestAuth.admin("admin@example.com"));
+        assertEquals("d1.txt", page.getContent().get(0).get("filename"));
+        verify(documentNames).find(null, null, ingestQueue, "",
+                PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "filename")));
+
+        // Filtered by filename and status, as a reviewer: the batches they may see.
+        controller.getQueue(1, 20, null, "REJECTED", " roe ", false, "riskScore", "desc", TestAuth.user("alice@example.com"));
+        verify(documentNames).find(Set.of("b1", "b2"), Set.of("REJECTED"), null, "roe",
+                PageRequest.of(1, 20, Sort.by(Sort.Direction.DESC, "riskScore")));
+
+        // And in one batch.
+        controller.getQueue(0, 10, "b2", null, "roe", false, "riskScore", "desc", TestAuth.user("alice@example.com"));
+        verify(documentNames).find(Set.of("b2"), null, ingestQueue, "roe",
+                PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "riskScore")));
+        org.mockito.Mockito.verifyNoInteractions(documentRepository);
+
+        // A batch outside their groups is still refused before any lookup.
+        assertTrue(controller.getQueue(0, 10, "b3", null, "roe", false, "riskScore", "desc",
+                TestAuth.user("alice@example.com")).getContent().isEmpty());
+        org.mockito.Mockito.verifyNoMoreInteractions(documentNames);
     }
 
     @Test
@@ -275,7 +309,7 @@ class TriageControllerTest {
         controller = new TriageController(documentRepository, batchRepository, spanRepository,
                 userGroupsService, new ApprovalRuleEvaluator(), batchAccessService,
                 new ai.philterd.workspace.webapp.ui.BatchLabels(groups),
-                mock(ai.philterd.workspace.service.BlindDoubleReviewService.class));
+                mock(ai.philterd.workspace.service.BlindDoubleReviewService.class), documentNames);
         when(batchRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(
                 batch("b1", "g1", "Sample", 0.25), batch("b2", "g2", "Sample", 0.25), batch("b3", "g1", "Other", 0.25))));
 

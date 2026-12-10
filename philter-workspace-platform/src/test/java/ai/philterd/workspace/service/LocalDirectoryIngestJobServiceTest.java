@@ -50,6 +50,9 @@ class LocalDirectoryIngestJobServiceTest {
     private InboxService inboxService;
     private LocalDirectoryIngestJobService service;
 
+    private static final SymmetricCipher CIPHER =
+            new SymmetricCipher(java.util.Base64.getEncoder().encodeToString(new byte[32]));
+
     private final GeneralSettingsService generalSettingsService = mock(GeneralSettingsService.class);
 
     @BeforeEach
@@ -85,7 +88,7 @@ class LocalDirectoryIngestJobServiceTest {
         service = new LocalDirectoryIngestJobService(jobRepository, dataSourceRepository,
                 batchRepository, documentRepository, ingestQueueService, inboxService,
                 mock(AuditLogService.class), mock(DataImportLogService.class),
-                new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), generalSettingsService);
+                new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")), generalSettingsService, CIPHER);
     }
 
     private static LocalDirectoryDataSource source(final String id, final Path dir, final String glob) {
@@ -188,7 +191,7 @@ class LocalDirectoryIngestJobServiceTest {
         return new LocalDirectoryIngestJobService(jobRepository, dataSourceRepository,
                 batchRepository, documentRepository, ingestQueueService, inboxService,
                 mock(AuditLogService.class), mock(DataImportLogService.class),
-                new LocalDirectoryRoots(root.toString()), generalSettingsService);
+                new LocalDirectoryRoots(root.toString()), generalSettingsService, CIPHER);
     }
 
     @Test
@@ -436,18 +439,21 @@ class LocalDirectoryIngestJobServiceTest {
         final String sourceIndex = dir.toAbsolutePath().normalize().toString();
         final java.time.LocalDateTime now = java.time.LocalDateTime.now();
         // export.txt was imported twice before (v0, then v1), and skipped once after; the latest import is v1.
-        when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "export.txt")).thenReturn(java.util.List.of(
+        when(documentRepository.findBySourceIndexAndSourceDocIdKey(sourceIndex,
+                PiiFieldEncryption.sourceDocIdKey(CIPHER, "export.txt"))).thenReturn(java.util.List.of(
                 imported("old-v0", "version zero", now.minusDays(3)),
                 imported("old-v1", "version one", now.minusDays(2)),
                 skippedPlaceholder(now.minusDays(1))));
+        // same.txt's document was last saved before its source path was encrypted (#70).
         when(documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, "same.txt"))
                 .thenReturn(java.util.List.of(imported("old-same", "unchanged", now.minusDays(2))));
         final AuditLogService audit = mock(AuditLogService.class);
+        when(audit.hashForAudit("export.txt")).thenReturn("hashed-name");
         final DataImportLogService importLog = mock(DataImportLogService.class);
         final LocalDirectoryIngestJobService svc = new LocalDirectoryIngestJobService(jobRepository,
                 dataSourceRepository, batchRepository, documentRepository, ingestQueueService, inboxService,
                 audit, importLog, new LocalDirectoryRoots(System.getProperty("java.io.tmpdir")),
-                generalSettingsService);
+                generalSettingsService, CIPHER);
         final BackgroundJob pending = pendingJob("j1", "src-1", "b1");
         when(jobRepository.findById("j1")).thenReturn(Optional.of(pending));
         when(dataSourceRepository.findById("src-1")).thenReturn(Optional.of(source("src-1", dir, "*.txt")));
@@ -480,6 +486,11 @@ class LocalDirectoryIngestJobServiceTest {
         verify(audit).logForUser(anyString(), eq("DOCUMENT_IMPORT"), eq("Document"), eq("doc-export.txt"),
                 eq("SUCCESS"), details.capture());
         assertEquals("old-v1", details.getValue().get("previousDocumentId"));
+        // Its name and path are only there hashed (#70).
+        assertEquals("hashed-name", details.getValue().get("filenameHash"));
+        assertEquals("hashed-name", details.getValue().get("sourceDocIdHash"));
+        assertTrue(details.getValue().values().stream().noneMatch(v -> String.valueOf(v).contains("export.txt")),
+                details.getValue().toString());
     }
 
     @Test

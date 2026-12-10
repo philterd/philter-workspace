@@ -114,6 +114,7 @@ abstract class WebMvcSliceMocks {
     @MockitoBean protected ai.philterd.workspace.service.CaseMetadataService caseMetadataService;
     @MockitoBean protected ai.philterd.workspace.service.DocumentDeliveryService documentDeliveryService;
     @MockitoBean protected ai.philterd.workspace.service.DocumentChangeGuard documentChangeGuard;
+    @MockitoBean protected ai.philterd.workspace.service.DocumentNameSearch documentNameSearch;
     @MockitoBean protected ai.philterd.workspace.service.DocumentFinalizationService documentFinalizationService;
     @MockitoBean protected ai.philterd.workspace.repository.BlindReviewSpanRepository blindReviewSpanRepository;
     @MockitoBean protected ai.philterd.workspace.service.BlindDoubleReviewService blindDoubleReviewService;

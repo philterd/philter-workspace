@@ -18,6 +18,7 @@ import ai.philterd.workspace.repository.SpanRepository;
 import ai.philterd.workspace.service.ApprovalRuleEvaluator;
 import ai.philterd.workspace.service.AuthUtils;
 import ai.philterd.workspace.service.BatchAccessService;
+import ai.philterd.workspace.service.DocumentNameSearch;
 import ai.philterd.workspace.service.UserGroupsService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -52,6 +53,7 @@ public class TriageController {
 
     private final ai.philterd.workspace.webapp.ui.BatchLabels batchLabels;
     private final ai.philterd.workspace.service.BlindDoubleReviewService blindReview;
+    private final DocumentNameSearch documentNames;
 
     public TriageController(final DocumentRepository documentRepository,
                             final BatchRepository batchRepository,
@@ -60,7 +62,8 @@ public class TriageController {
                             final ApprovalRuleEvaluator approvalRuleEvaluator,
                             final BatchAccessService batchAccessService,
                             final ai.philterd.workspace.webapp.ui.BatchLabels batchLabels,
-                            final ai.philterd.workspace.service.BlindDoubleReviewService blindReview) {
+                            final ai.philterd.workspace.service.BlindDoubleReviewService blindReview,
+                            final DocumentNameSearch documentNames) {
         this.documentRepository = documentRepository;
         this.batchRepository = batchRepository;
         this.spanRepository = spanRepository;
@@ -69,6 +72,7 @@ public class TriageController {
         this.batchAccessService = batchAccessService;
         this.batchLabels = batchLabels;
         this.blindReview = blindReview;
+        this.documentNames = documentNames;
     }
 
     private static final Set<String> SORTABLE_FIELDS = Set.of("riskScore", "status", "batchId", "filename", "priority");
@@ -124,37 +128,24 @@ public class TriageController {
             return new PageImpl<>(List.of(), pageRequest, 0);
         }
 
-        Page<Document> documents;
-        if (hasBatch && hasStatus && hasFilename) {
-            documents = documentRepository.findByBatchIdAndStatusAndFilenameContainingIgnoreCase(
-                    batchId, status, trimmedFilename, pageRequest);
+        final Page<Document> documents;
+        if (hasFilename || "filename".equals(activeSort)) {
+            // Filenames are encrypted at rest (#70), so the database can neither match nor sort them.
+            documents = documentNames.find(hasBatch ? Set.of(batchId) : allowedBatchIds,
+                    hasStatus ? Set.of(status) : null, hasStatus ? null : INGEST_QUEUE_STATUSES,
+                    trimmedFilename, pageRequest);
         } else if (hasBatch && hasStatus) {
             documents = documentRepository.findByBatchIdAndStatus(batchId, status, pageRequest);
-        } else if (hasBatch && hasFilename) {
-            documents = documentRepository.findByBatchIdAndStatusNotInAndFilenameContainingIgnoreCase(
-                    batchId, INGEST_QUEUE_STATUSES, trimmedFilename, pageRequest);
         } else if (hasBatch) {
             documents = documentRepository.findByBatchIdAndStatusNotIn(
                     batchId, INGEST_QUEUE_STATUSES, pageRequest);
-        } else if (restrict && hasStatus && hasFilename) {
-            documents = documentRepository.findByBatchIdInAndStatusAndFilenameContainingIgnoreCase(
-                    allowedBatchIds, status, trimmedFilename, pageRequest);
         } else if (restrict && hasStatus) {
             documents = documentRepository.findByBatchIdInAndStatus(allowedBatchIds, status, pageRequest);
-        } else if (restrict && hasFilename) {
-            documents = documentRepository.findByBatchIdInAndStatusNotInAndFilenameContainingIgnoreCase(
-                    allowedBatchIds, INGEST_QUEUE_STATUSES, trimmedFilename, pageRequest);
         } else if (restrict) {
             documents = documentRepository.findByBatchIdInAndStatusNotIn(
                     allowedBatchIds, INGEST_QUEUE_STATUSES, pageRequest);
-        } else if (hasStatus && hasFilename) {
-            documents = documentRepository.findByStatusAndFilenameContainingIgnoreCase(
-                    status, trimmedFilename, pageRequest);
         } else if (hasStatus) {
             documents = documentRepository.findByStatus(status, pageRequest);
-        } else if (hasFilename) {
-            documents = documentRepository.findByStatusNotInAndFilenameContainingIgnoreCase(
-                    INGEST_QUEUE_STATUSES, trimmedFilename, pageRequest);
         } else {
             documents = documentRepository.findByStatusNotIn(INGEST_QUEUE_STATUSES, pageRequest);
         }

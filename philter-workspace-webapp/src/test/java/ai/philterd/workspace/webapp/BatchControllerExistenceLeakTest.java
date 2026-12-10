@@ -75,7 +75,8 @@ class BatchControllerExistenceLeakTest {
                 mock(ComplianceProfileRepository.class),
                 mock(ai.philterd.workspace.repository.LocalDirectoryDestinationRepository.class),
                 mock(ai.philterd.workspace.repository.S3DestinationRepository.class),
-                mock(BatchExportService.class), ai.philterd.workspace.service.BatchDefaults.standard());
+                mock(BatchExportService.class), ai.philterd.workspace.service.BatchDefaults.standard(),
+                mock(ai.philterd.workspace.service.DocumentNameSearch.class));
     }
 
     /** A regular reviewer with no lead authority anywhere. */

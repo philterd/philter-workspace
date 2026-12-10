@@ -56,6 +56,7 @@ public class OpenSearchIngestJobService {
     private final OpenSearchDataSourceRepository dataSourceRepository;
     private final BatchRepository batchRepository;
     private final DocumentRepository documentRepository;
+    private final ImportedDocuments importedDocuments;
     private final IngestQueueService ingestQueueService;
     private final ObjectMapper objectMapper;
     private final SymmetricCipher cipher;
@@ -85,6 +86,7 @@ public class OpenSearchIngestJobService {
         this.ingestQueueService = ingestQueueService;
         this.objectMapper = objectMapper;
         this.cipher = cipher;
+        this.importedDocuments = new ImportedDocuments(documentRepository, cipher);
         this.inboxService = inboxService;
         this.hostAllowList = hostAllowList;
         this.auditLogService = auditLogService;
@@ -282,7 +284,7 @@ public class OpenSearchIngestJobService {
             // record a SKIPPED placeholder so the import attempt is auditable but don't
             // re-enqueue the content.
             if (!sourceDocIdValue.isEmpty()
-                    && documentRepository.existsBySourceIndexAndSourceDocId(hitIndex, sourceDocIdValue)) {
+                    && importedDocuments.exist(hitIndex, sourceDocIdValue)) {
                 recordSkipped(job, batch, filename, hitIndex, sourceDocIdValue, sourceUrl, "OPENSEARCH");
                 importLogService.skipped(job.getId(), filename, sourceDocIdValue);
                 continue;
@@ -496,11 +498,12 @@ public class OpenSearchIngestJobService {
         final java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
         details.put("jobId", job.getId());
         details.put("batchId", doc.getBatchId() == null ? "" : doc.getBatchId());
-        details.put("filename", doc.getFilename() == null ? "" : doc.getFilename());
+        // Hashed (#70): names carry PII, and the audit log is readable across groups.
+        details.put("filenameHash", auditLogService.hashForAudit(doc.getFilename()));
         details.put("sourceSystem", doc.getSourceSystem() == null ? "" : doc.getSourceSystem());
         details.put("sourceUrl", doc.getSourceUrl() == null ? "" : doc.getSourceUrl());
         details.put("sourceIndex", doc.getSourceIndex() == null ? "" : doc.getSourceIndex());
-        details.put("sourceDocId", doc.getSourceDocId() == null ? "" : doc.getSourceDocId());
+        details.put("sourceDocIdHash", auditLogService.hashForAudit(doc.getSourceDocId()));
         auditLogService.logForUser(actor(job), "DOCUMENT_IMPORT",
                 "Document", doc.getId(),
                 outcome == null ? AuditLogService.OUTCOME_SUCCESS : outcome, details);

@@ -29,6 +29,7 @@ import java.sql.SQLException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -261,8 +262,10 @@ class RdbIngestJobServiceTest {
                 });
         when(stubStatement.executeQuery()).thenReturn(rs);
         when(jobRepository.findById("job-1")).thenReturn(Optional.of(pendingJob("job-1", src, batch)));
-        when(documentRepository.existsBySourceIndexAndSourceDocId("src-1", "a.txt"))
+        when(cipher.lookupKey(anyString(), eq("a.txt"))).thenReturn("key-a");
+        when(documentRepository.existsBySourceIndexAndSourceDocIdKey("src-1", "key-a"))
                 .thenReturn(true);
+        when(auditLogService.hashForAudit(anyString())).thenReturn("hashed");
 
         service.run("job-1");
 
@@ -270,6 +273,18 @@ class RdbIngestJobServiceTest {
         verify(ingestQueueService, never()).enqueueText(any(), eq("a.txt"), anyString(), anyInt());
         verify(ingestQueueService).enqueueText(any(), eq("b.txt"), eq("bravo body"), anyInt());
         verify(importLogService).skipped(eq("job-1"), eq("a.txt"), eq("a.txt"));
+
+        // Both rows are audited with their names hashed (#70).
+        @SuppressWarnings("unchecked")
+        final org.mockito.ArgumentCaptor<java.util.Map<String, Object>> details =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(auditLogService, org.mockito.Mockito.times(2)).logForUser(any(), eq("DOCUMENT_IMPORT"), eq("Document"),
+                any(), anyString(), details.capture());
+        for (java.util.Map<String, Object> d : details.getAllValues()) {
+            assertEquals("hashed", d.get("filenameHash"));
+            assertEquals("hashed", d.get("sourceDocIdHash"));
+            assertFalse(d.toString().contains(".txt"), d.toString());
+        }
     }
 
     @Test

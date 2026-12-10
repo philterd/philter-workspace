@@ -12,6 +12,7 @@ package ai.philterd.workspace.store.sqlite;
 import ai.philterd.workspace.service.AuditLogQueryService;
 import ai.philterd.workspace.service.DocumentLockService;
 import ai.philterd.workspace.store.BackgroundJobStore;
+import ai.philterd.workspace.store.DocumentListingStore;
 import ai.philterd.workspace.store.DocumentQueueStore;
 import ai.philterd.workspace.store.StoreContract;
 import org.junit.jupiter.api.AfterEach;
@@ -54,6 +55,11 @@ class SqliteStoreContractTest extends StoreContract {
     @Override
     protected DocumentQueueStore queue() {
         return new SqliteDocumentQueueStore(db.store);
+    }
+
+    @Override
+    protected DocumentListingStore listings() {
+        return new SqliteDocumentListingStore(db.store);
     }
 
     @Override

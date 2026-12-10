@@ -14,6 +14,7 @@ import ai.philterd.workspace.service.DocumentLockService;
 import ai.philterd.workspace.service.PiiFieldEncryption;
 import ai.philterd.workspace.service.SymmetricCipher;
 import ai.philterd.workspace.store.BackgroundJobStore;
+import ai.philterd.workspace.store.DocumentListingStore;
 import ai.philterd.workspace.store.DocumentQueueStore;
 import ai.philterd.workspace.store.StoreContract;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,7 +80,7 @@ class MongoStoreContractIT extends StoreContract {
     @EnableAutoConfiguration
     @EntityScan(basePackages = "ai.philterd.workspace.model")
     @Import({MongoStoreConfiguration.class, MongoDocumentLockService.class, MongoDocumentQueueStore.class,
-            MongoBackgroundJobStore.class, MongoAuditLogQueryService.class, SymmetricCipher.class,
+            MongoDocumentListingStore.class, MongoBackgroundJobStore.class, MongoAuditLogQueryService.class, SymmetricCipher.class,
             PiiFieldEncryption.DocumentCallbacks.class, PiiFieldEncryption.SpanCallbacks.class,
             PiiFieldEncryption.GeneralSettingsCallbacks.class, PiiFieldEncryption.DocumentCommentCallbacks.class,
             PiiFieldEncryption.RedactionCertificateCallbacks.class, PiiFieldEncryption.PendingUploadCallbacks.class,
@@ -93,6 +94,7 @@ class MongoStoreContractIT extends StoreContract {
     @Autowired private MongoOperations mongoOperations;
     @Autowired private DocumentLockService locks;
     @Autowired private DocumentQueueStore queue;
+    @Autowired private DocumentListingStore listings;
     @Autowired private BackgroundJobStore jobs;
     @Autowired private AuditLogQueryService audit;
 
@@ -117,6 +119,11 @@ class MongoStoreContractIT extends StoreContract {
     @Override
     protected DocumentQueueStore queue() {
         return queue;
+    }
+
+    @Override
+    protected DocumentListingStore listings() {
+        return listings;
     }
 
     @Override

@@ -88,7 +88,7 @@ class BatchControllerTest {
                 finalizationPolicyRepository,
                 complianceProfileRepository,
                 localDirectoryDestinationRepository, s3DestinationRepository,
-                batchExportService, defaults);
+                batchExportService, defaults, mock(ai.philterd.workspace.service.DocumentNameSearch.class));
     }
 
     private static Authentication admin() {

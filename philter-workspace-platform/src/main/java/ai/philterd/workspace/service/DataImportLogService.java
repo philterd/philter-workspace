@@ -106,8 +106,8 @@ public class DataImportLogService {
             entry.setTimestamp(Instant.now());
             repository.save(entry);
         } catch (RuntimeException e) {
-            log.warn("Failed to write data-import log entry for job {} (file {}): {}",
-                    jobId, filename, e.getMessage());
+            // Not the file's name, which can name a person (#70).
+            log.warn("Failed to write a data-import log entry for job {}: {}", jobId, ErrorClasses.of(e));
         }
     }
 }
