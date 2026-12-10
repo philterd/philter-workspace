@@ -272,6 +272,8 @@ this section applies to the OpenSearch backend.
     encrypt PII inside MongoDB before it is written to disk; **no equivalent
     transformation runs on the OpenSearch indexing path.** Documents go
     over the wire to OpenSearch as plaintext and are stored as plaintext.
+    The one exception is the document's filename, which is encrypted and only
+    shown with a search result.
 
     Treat the OpenSearch cluster, the network path to it, the basic-auth
     credentials configured below, the disks and snapshots backing it, and

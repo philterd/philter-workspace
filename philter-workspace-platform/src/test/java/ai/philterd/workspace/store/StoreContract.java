@@ -41,6 +41,9 @@ import ai.philterd.workspace.repository.UserRepository;
 import ai.philterd.workspace.repository.WorkspaceRepository;
 import ai.philterd.workspace.service.AuditLogQueryService;
 import ai.philterd.workspace.service.DocumentLockService;
+import ai.philterd.workspace.service.DocumentNameSearch;
+import ai.philterd.workspace.service.ImportedDocuments;
+import ai.philterd.workspace.service.SymmetricCipher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
@@ -85,6 +88,8 @@ public abstract class StoreContract {
     protected abstract DocumentLockService locks();
 
     protected abstract DocumentQueueStore queue();
+
+    protected abstract DocumentListingStore listings();
 
     protected abstract BackgroundJobStore jobs();
 
@@ -203,8 +208,8 @@ public abstract class StoreContract {
         docs.save(noStatus);
         docs.save(document("b2", "PENDING", "report-9.txt", LocalDateTime.of(2026, 1, 1, 0, 0)));
 
-        final Page<Document> page = docs.findByBatchIdAndStatusNotInAndFilenameContainingIgnoreCase("b1",
-                List.of("FINALIZED"), "REPORT", PageRequest.of(0, 2, Sort.by(Sort.Direction.DESC, "createdAt")));
+        final Page<Document> page = docs.findByBatchIdAndStatusNotIn("b1",
+                List.of("FINALIZED"), PageRequest.of(0, 2, Sort.by(Sort.Direction.DESC, "createdAt")));
 
         // PENDING report-0, -2, -4 plus the document with no status, which NotIn matches.
         assertEquals(4, page.getTotalElements());
@@ -213,10 +218,116 @@ public abstract class StoreContract {
                 page.getContent().stream().map(Document::getId).toList());
         assertEquals("Report-4.txt", page.getContent().get(1).getFilename());
 
-        final Page<Document> second = docs.findByBatchIdAndStatusNotInAndFilenameContainingIgnoreCase("b1",
-                List.of("FINALIZED"), "REPORT", PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "createdAt")));
+        final Page<Document> second = docs.findByBatchIdAndStatusNotIn("b1",
+                List.of("FINALIZED"), PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "createdAt")));
         assertEquals(List.of("Report-2.txt", "Report-0.txt"),
                 second.getContent().stream().map(Document::getFilename).toList());
+    }
+
+    // ---- filenames, encrypted at rest (#70)
+
+    /** The key both stores under test encrypt with. */
+    private static final SymmetricCipher CIPHER =
+            new SymmetricCipher(java.util.Base64.getEncoder().encodeToString(new byte[32]));
+
+    @Test
+    void aFilenameAndItsCopiesAreEncryptedAtRest() {
+        final DocumentRepository docs = repository(DocumentRepository.class);
+        final Document d = document("b1", "FINALIZED", "roe-v-smith.pdf", LocalDateTime.now());
+        d.setSourceIndex("/data/in");
+        d.setSourceDocId("2026/roe-v-smith.pdf");
+        d.setDeliveryError("Refusing to write outside the destination directory: roe-v-smith_redacted.txt");
+        docs.save(d);
+        assertEncryptedAtRest(Document.class, d.getId(), "roe-v-smith");
+        assertEquals("roe-v-smith.pdf", d.getFilename(), "the saved entity stays in plaintext");
+        final Document read = docs.findById(d.getId()).orElseThrow();
+        assertEquals("roe-v-smith.pdf", read.getFilename());
+        assertEquals("2026/roe-v-smith.pdf", read.getSourceDocId());
+        assertEquals("Refusing to write outside the destination directory: roe-v-smith_redacted.txt",
+                read.getDeliveryError());
+
+        final ai.philterd.workspace.model.DataImportLogEntry entry = new ai.philterd.workspace.model.DataImportLogEntry();
+        entry.setId("log-70");
+        entry.setJobId("job-70");
+        entry.setFilename("roe-v-smith.pdf");
+        entry.setSourceDocId("2026/roe-v-smith.pdf");
+        final ai.philterd.workspace.repository.DataImportLogEntryRepository log =
+                repository(ai.philterd.workspace.repository.DataImportLogEntryRepository.class);
+        log.save(entry);
+        assertEncryptedAtRest(ai.philterd.workspace.model.DataImportLogEntry.class, "log-70", "roe-v-smith");
+        assertEquals("roe-v-smith.pdf", log.findById("log-70").orElseThrow().getFilename());
+        assertEquals("2026/roe-v-smith.pdf", log.findById("log-70").orElseThrow().getSourceDocId());
+    }
+
+    @Test
+    void documentsAreSearchedAndSortedByTheirEncryptedFilenames() {
+        final DocumentRepository docs = repository(DocumentRepository.class);
+        final LocalDateTime t = LocalDateTime.of(2026, 1, 1, 0, 0);
+        final String[] names = {"Roe-complaint.pdf", "acme-answer.pdf", "MÜLLER-roe-brief.pdf", "zeta.pdf"};
+        for (int i = 0; i < names.length; i++) {
+            final Document d = document("b1", i == 1 ? "APPROVED" : "REVIEW_REQUIRED", names[i], t);
+            d.setRiskScore(i / 10.0);
+            docs.save(d);
+        }
+        docs.save(document("b1", "PENDING", "roe-queued.pdf", t));
+        docs.save(document("b2", "REVIEW_REQUIRED", "roe-other-batch.pdf", t));
+        final Document unnamed = document("b1", null, null, t);
+        docs.save(unnamed);
+        final DocumentNameSearch search = new DocumentNameSearch(listings(), docs);
+        final List<String> b1 = List.of("b1");
+        final List<String> queued = List.of("PENDING");
+
+        // Part of a name, in any case, in the batches and statuses asked for, sorted by another field.
+        final Page<Document> roe = search.find(b1, null, queued, "ROE",
+                PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "riskScore")));
+        assertEquals(List.of("MÜLLER-roe-brief.pdf", "Roe-complaint.pdf"), filenames(roe));
+        assertEquals(2, roe.getTotalElements());
+        assertEquals(List.of("MÜLLER-roe-brief.pdf"), filenames(search.find(b1, null, queued, "müller",
+                PageRequest.of(0, 10, Sort.by("filename")))));
+        assertEquals(4, search.find(null, null, null, "roe", PageRequest.of(0, 10)).getTotalElements(), "every batch");
+        assertEquals(0, search.find(List.of(), null, null, "roe", PageRequest.of(0, 10)).getTotalElements(), "no batch");
+        assertEquals(List.of("acme-answer.pdf"), filenames(search.find(b1, List.of("APPROVED"), null, "",
+                PageRequest.of(0, 10, Sort.by("filename")))));
+
+        // Sorted by name a page at a time, a document with no name first.
+        final Page<Document> first = search.find(b1, null, queued, "", PageRequest.of(0, 3, Sort.by("filename")));
+        assertEquals(5, first.getTotalElements());
+        assertEquals(java.util.Arrays.asList(null, "MÜLLER-roe-brief.pdf", "Roe-complaint.pdf"), filenames(first));
+        assertEquals(List.of("acme-answer.pdf", "zeta.pdf"),
+                filenames(search.find(b1, null, queued, "", PageRequest.of(1, 3, Sort.by("filename")))));
+        assertEquals(List.of("zeta.pdf", "acme-answer.pdf"), filenames(search.find(b1, null, queued, "",
+                PageRequest.of(0, 2, Sort.by(Sort.Direction.DESC, "filename")))));
+
+        final String firstId = search.firstByFilename("b1", List.of("REVIEW_REQUIRED")).orElseThrow();
+        assertEquals("MÜLLER-roe-brief.pdf", docs.findById(firstId).orElseThrow().getFilename());
+        assertTrue(search.firstByFilename("b1", List.of("AUDIT_REQUIRED")).isEmpty());
+    }
+
+    private static List<String> filenames(final Page<Document> page) {
+        return page.getContent().stream().map(Document::getFilename).toList();
+    }
+
+    @Test
+    void documentsStoredBeforeFilenamesWereEncryptedAreStillFoundAndEncryptedOnTheirNextSave() {
+        final DocumentRepository docs = repository(DocumentRepository.class);
+        final Document legacy = document("b1", "REVIEW_REQUIRED", "x", LocalDateTime.now());
+        legacy.setSourceIndex("/data/in");
+        legacy.setSourceDocId("x");
+        docs.save(legacy);
+        setField(Document.class, legacy.getId(), "filename", "roe-v-smith.pdf");
+        setField(Document.class, legacy.getId(), "sourceDocId", "2026/roe-v-smith.pdf");
+        removeField(Document.class, legacy.getId(), "sourceDocIdKey");
+        final DocumentNameSearch search = new DocumentNameSearch(listings(), docs);
+        final ImportedDocuments imported = new ImportedDocuments(docs, CIPHER);
+
+        for (int pass = 0; pass < 2; pass++) {
+            assertEquals(List.of("roe-v-smith.pdf"),
+                    filenames(search.find(List.of("b1"), null, null, "Smith", PageRequest.of(0, 10))));
+            assertTrue(imported.exist("/data/in", "2026/roe-v-smith.pdf"), "an import skips it, pass " + pass);
+            assertEquals(1, imported.find("/data/in", "2026/roe-v-smith.pdf").size());
+            docs.save(docs.findById(legacy.getId()).orElseThrow());
+            assertEncryptedAtRest(Document.class, legacy.getId(), "roe-v-smith");
+        }
     }
 
     @Test
@@ -243,13 +354,16 @@ public abstract class StoreContract {
         otherDir.setSourceDocId("export.txt");
         docs.save(otherDir);
 
-        final List<Document> found = docs.findBySourceIndexAndSourceDocId("/data/in", "export.txt");
+        final ImportedDocuments imported = new ImportedDocuments(docs, CIPHER);
+        final List<Document> found = imported.find("/data/in", "export.txt");
 
         assertEquals(java.util.Set.of(first.getId(), second.getId()),
                 found.stream().map(Document::getId).collect(java.util.stream.Collectors.toSet()));
         assertEquals(java.util.Set.of("aa", "bb"),
                 found.stream().map(Document::getContentSha512).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(docs.findBySourceIndexAndSourceDocId("/data/in", "missing.txt").isEmpty());
+        assertTrue(imported.exist("/data/in", "export.txt"));
+        assertTrue(imported.find("/data/in", "missing.txt").isEmpty());
+        assertFalse(imported.exist("/data/in", "missing.txt"));
     }
 
     @Test

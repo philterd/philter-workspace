@@ -76,6 +76,7 @@ public class S3IngestJobService {
     private final S3DataSourceRepository dataSourceRepository;
     private final BatchRepository batchRepository;
     private final DocumentRepository documentRepository;
+    private final ImportedDocuments importedDocuments;
     private final IngestQueueService ingestQueueService;
     private final SymmetricCipher cipher;
     private final InboxService inboxService;
@@ -123,6 +124,7 @@ public class S3IngestJobService {
         this.documentRepository = documentRepository;
         this.ingestQueueService = ingestQueueService;
         this.cipher = cipher;
+        this.importedDocuments = new ImportedDocuments(documentRepository, cipher);
         this.inboxService = inboxService;
         this.hostAllowList = hostAllowList;
         this.auditLogService = auditLogService;
@@ -262,7 +264,7 @@ public class S3IngestJobService {
             for (S3Object obj : candidates) {
                 final String key = obj.key();
                 final String filename = filenameOf(key);
-                if (documentRepository.existsBySourceIndexAndSourceDocId(bucket, key)) {
+                if (importedDocuments.exist(bucket, key)) {
                     recordSkipped(job, batch, filename, bucket, key, sourceUrl);
                     importLogService.skipped(job.getId(), filename, key);
                     continue;
@@ -473,11 +475,12 @@ public class S3IngestJobService {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("jobId", job.getId());
         details.put("batchId", doc.getBatchId() == null ? "" : doc.getBatchId());
-        details.put("filename", doc.getFilename() == null ? "" : doc.getFilename());
+        // Hashed (#70): names carry PII, and the audit log is readable across groups.
+        details.put("filenameHash", auditLogService.hashForAudit(doc.getFilename()));
         details.put("sourceSystem", doc.getSourceSystem() == null ? "" : doc.getSourceSystem());
         details.put("sourceUrl", doc.getSourceUrl() == null ? "" : doc.getSourceUrl());
         details.put("sourceIndex", doc.getSourceIndex() == null ? "" : doc.getSourceIndex());
-        details.put("sourceDocId", doc.getSourceDocId() == null ? "" : doc.getSourceDocId());
+        details.put("sourceDocIdHash", auditLogService.hashForAudit(doc.getSourceDocId()));
         auditLogService.logForUser(actor(job), "DOCUMENT_IMPORT",
                 "Document", doc.getId(),
                 outcome == null ? AuditLogService.OUTCOME_SUCCESS : outcome, details);

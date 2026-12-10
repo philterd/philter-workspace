@@ -309,9 +309,12 @@ The fields encrypted at rest are:
 
 | Collection         | Field            | What it carries                                                       |
 |--------------------|------------------|-----------------------------------------------------------------------|
+| `documents`        | `filename`       | Filenames can name people, as court filings' often do.                |
+| `documents`        | `sourceDocId`    | Where an imported document came from in its source, often the file's path or name. Found by a keyed hash (`sourceDocIdKey`), not by the value. |
 | `documents`        | `originalText`   | Source document text being redacted — the raw PII.                    |
 | `documents`        | `redactedText`   | Rendered redacted output persisted at finalize time.                  |
 | `documents`        | `failureMessage` | Error messages may quote spans of the source document.                |
+| `documents`        | `deliveryError`  | Why a delivery failed, which can quote the filename.                  |
 | `documents`        | `caseMetadata.caseNumber`, `caseMetadata.filer` | A filing's case number and filer, which can identify the people in a case. Its case type, fee status, and IFP flag are not encrypted. |
 | `spans`            | `text`           | The literal PII string detected by Philter (e.g. `alice@example.com`).|
 | `document_comments`| `text`           | Reviewer-supplied free text that may reference PII.                   |
@@ -324,12 +327,18 @@ The fields encrypted at rest are:
 | `settings`         | `opensearchPassword` | The OpenSearch basic-auth password (the general settings).   |
 | `settings`         | `password`       | The SMTP password (the notification settings). Never shown back on Admin → Notifications. |
 | `background_jobs`  | `errorMessage`, `failureMessages` | Why an import or export failed, which can quote values from the source, such as a database error naming a row's value. |
+| `data_import_log_entries` | `filename`, `sourceDocId` | The name and source location of one item of an import. |
 | `data_import_log_entries` | `message` | Why one item of an import failed, for the same reason. |
 
-Other fields on these documents (status, timestamps, source attribution,
-hashes, lock metadata, span coordinates, reviewer attribution) are stored
+Other fields on these documents (status, timestamps, the source's type, URL,
+and index, hashes, lock metadata, span coordinates, reviewer attribution) are stored
 unchanged. Encrypting only the body fields keeps the database queryable for
 status filters, joins, and audits.
+
+The database cannot search or sort by an encrypted filename. The Document
+Queue does both by decrypting the name of every document in the caller's
+scope, in memory, so no searchable form of the names is stored. See
+[Document Queue · Filters](user-guide/queue.md#filters) for what that costs.
 
 ### How the encryption is applied
 
@@ -390,7 +399,8 @@ The following fields are **not** part of the at-rest encryption boundary:
 - **Search index**. With full text search on and the default embedded
   backend, document text is indexed in a directory whose files are encrypted
   with AES-256 under a key derived from `philter-workspace.crypto.secret`. With
-  the OpenSearch backend, the document content is written to OpenSearch, a store
+  the OpenSearch backend, the document content is written to OpenSearch (its
+  filename encrypted, its text not), a store
   **outside** the at-rest encryption boundary documented here. If your deployment
   indexes documents into OpenSearch, configure encryption-at-rest on the
   OpenSearch cluster as well; the application does not double-encrypt

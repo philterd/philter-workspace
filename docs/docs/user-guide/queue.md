@@ -68,6 +68,11 @@ on the first click).
 
 Each filter change resets pagination to page 1.
 
+The filename search matches any part of the name, ignoring case. Filenames are
+encrypted at rest, so searching or sorting by them reads the name of every
+document you can see with the chosen batch and status. With very many documents,
+choose a batch first to keep it quick.
+
 ## Limit to my groups (admins only)
 
 Admins see a checkbox labeled **Limit to my groups**. With it checked (the

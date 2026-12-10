@@ -227,6 +227,22 @@ public class SqliteDocumentStore {
         return jdbc.query(sql.toString(), (rs, i) -> fromDoc(rs.getString(1), type), bind(where.params()));
     }
 
+    /**
+     * Matching documents holding only their id and {@code fields}, without reading the rest of each one. They are
+     * incomplete, so never save one.
+     */
+    public <T> List<T> findFields(final Class<T> type, final Where where, final Collection<String> fields) {
+        final CollectionInfo info = info(type);
+        final StringBuilder object = new StringBuilder("json_object('id', id");
+        for (String field : fields) {
+            object.append(", '").append(field).append("', ").append(Where.field(field));
+        }
+        // json_patch drops the nulls, so a field a document does not have keeps the entity's default, as in a full read.
+        final String sql = "SELECT json_patch('{}', " + object.append(')') + ") FROM \"" + info.table + "\" WHERE "
+                + where.sql();
+        return jdbc.query(sql, (rs, i) -> fromDoc(rs.getString(1), type), bind(where.params()));
+    }
+
     public long count(final Class<?> type, final Where where) {
         final CollectionInfo info = info(type);
         final Long n = jdbc.queryForObject("SELECT COUNT(*) FROM \"" + info.table + "\" WHERE " + where.sql(),

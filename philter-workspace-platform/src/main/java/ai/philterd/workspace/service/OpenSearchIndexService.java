@@ -45,6 +45,7 @@ public class OpenSearchIndexService implements DocumentSearchService {
     private static final Duration PROBE_CONNECT_TIMEOUT = Duration.ofSeconds(2);
 
     private final GeneralSettingsService generalSettingsService;
+    private final SymmetricCipher cipher;
     private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(CONNECT_TIMEOUT)
@@ -54,8 +55,9 @@ public class OpenSearchIndexService implements DocumentSearchService {
             .connectTimeout(PROBE_CONNECT_TIMEOUT)
             .build();
 
-    public OpenSearchIndexService(final GeneralSettingsService generalSettingsService) {
+    public OpenSearchIndexService(final GeneralSettingsService generalSettingsService, final SymmetricCipher cipher) {
         this.generalSettingsService = generalSettingsService;
+        this.cipher = cipher;
     }
 
     @Override
@@ -82,7 +84,8 @@ public class OpenSearchIndexService implements DocumentSearchService {
             final ObjectNode body = objectMapper.createObjectNode();
             body.put("id", document.getId());
             body.put("batchId", document.getBatchId() == null ? "" : document.getBatchId());
-            body.put("filename", document.getFilename() == null ? "" : document.getFilename());
+            // Encrypted (#70): no query matches it; it is only shown with a hit.
+            body.put("filename", document.getFilename() == null ? "" : cipher.encryptField(document.getFilename()));
             body.put("status", document.getStatus() == null ? "" : document.getStatus());
             body.put("originalText", document.getOriginalText() == null ? "" : document.getOriginalText());
 
@@ -249,7 +252,7 @@ public class OpenSearchIndexService implements DocumentSearchService {
                 hits.add(new SearchHit(
                         hit.path("_id").asString(""),
                         source.path("batchId").asString(""),
-                        source.path("filename").asString(""),
+                        PiiFieldEncryption.decryptOrPlaceholder(cipher, source.path("filename").asString("")),
                         source.path("status").asString(""),
                         Collections.unmodifiableList(highlights)));
             }
@@ -330,7 +333,7 @@ public class OpenSearchIndexService implements DocumentSearchService {
                 hits.add(new SearchHit(
                         hit.path("_id").asString(""),
                         source.path("batchId").asString(""),
-                        source.path("filename").asString(""),
+                        PiiFieldEncryption.decryptOrPlaceholder(cipher, source.path("filename").asString("")),
                         source.path("status").asString(""),
                         List.of()));
             }

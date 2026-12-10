@@ -67,6 +67,7 @@ public class LocalDirectoryIngestJobService {
     private final LocalDirectoryDataSourceRepository dataSourceRepository;
     private final BatchRepository batchRepository;
     private final DocumentRepository documentRepository;
+    private final ImportedDocuments importedDocuments;
     private final IngestQueueService ingestQueueService;
     private final InboxService inboxService;
     private final AuditLogService auditLogService;
@@ -84,13 +85,15 @@ public class LocalDirectoryIngestJobService {
                                           final AuditLogService auditLogService,
                                           final DataImportLogService importLogService,
                                           final LocalDirectoryRoots roots,
-                                          final GeneralSettingsService generalSettingsService) {
+                                          final GeneralSettingsService generalSettingsService,
+                                          final SymmetricCipher cipher) {
         this.roots = roots;
         this.generalSettingsService = generalSettingsService;
         this.jobRepository = jobRepository;
         this.dataSourceRepository = dataSourceRepository;
         this.batchRepository = batchRepository;
         this.documentRepository = documentRepository;
+        this.importedDocuments = new ImportedDocuments(documentRepository, cipher);
         this.ingestQueueService = ingestQueueService;
         this.inboxService = inboxService;
         this.auditLogService = auditLogService;
@@ -303,7 +306,7 @@ public class LocalDirectoryIngestJobService {
      * been imported. SKIPPED placeholders carry no content and are passed over.
      */
     private ai.philterd.workspace.model.Document latestImport(final String sourceIndex, final String relative) {
-        return documentRepository.findBySourceIndexAndSourceDocId(sourceIndex, relative).stream()
+        return importedDocuments.find(sourceIndex, relative).stream()
                 .filter(d -> !"SKIPPED".equals(d.getStatus()))
                 .max(java.util.Comparator.comparing(
                         (ai.philterd.workspace.model.Document d) -> d.getImportedAt() != null ? d.getImportedAt()
@@ -485,11 +488,12 @@ public class LocalDirectoryIngestJobService {
         final java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
         details.put("jobId", job.getId());
         details.put("batchId", doc.getBatchId() == null ? "" : doc.getBatchId());
-        details.put("filename", doc.getFilename() == null ? "" : doc.getFilename());
+        // Hashed (#70): names carry PII, and the audit log is readable across groups.
+        details.put("filenameHash", auditLogService.hashForAudit(doc.getFilename()));
         details.put("sourceSystem", doc.getSourceSystem() == null ? "" : doc.getSourceSystem());
         details.put("sourceUrl", doc.getSourceUrl() == null ? "" : doc.getSourceUrl());
         details.put("sourceIndex", doc.getSourceIndex() == null ? "" : doc.getSourceIndex());
-        details.put("sourceDocId", doc.getSourceDocId() == null ? "" : doc.getSourceDocId());
+        details.put("sourceDocIdHash", auditLogService.hashForAudit(doc.getSourceDocId()));
         // #99: the document this one replaces, when the file changed since it was last imported.
         if (previousDocumentId != null) details.put("previousDocumentId", previousDocumentId);
         auditLogService.logForUser(actor(job), "DOCUMENT_IMPORT",

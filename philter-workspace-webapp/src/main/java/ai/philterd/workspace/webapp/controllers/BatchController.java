@@ -22,7 +22,6 @@ import ai.philterd.workspace.model.Group;
 import ai.philterd.workspace.model.PiiTypes;
 import ai.philterd.workspace.model.PiiWeights;
 import ai.philterd.workspace.model.WeightSet;
-import ai.philterd.workspace.model.Document;
 import ai.philterd.workspace.repository.BatchRepository;
 import ai.philterd.workspace.repository.ComplianceProfileRepository;
 import ai.philterd.workspace.repository.DocumentRepository;
@@ -71,6 +70,7 @@ public class BatchController {
     private final ai.philterd.workspace.repository.S3DestinationRepository s3DestinationRepository;
     private final ai.philterd.workspace.service.BatchExportService batchExportService;
     private final ai.philterd.workspace.service.BatchDefaults batchDefaults;
+    private final ai.philterd.workspace.service.DocumentNameSearch documentNames;
 
     public BatchController(final BatchRepository batchRepository,
                            final DocumentRepository documentRepository,
@@ -84,7 +84,8 @@ public class BatchController {
                            final ai.philterd.workspace.repository.LocalDirectoryDestinationRepository localDirectoryDestinationRepository,
                            final ai.philterd.workspace.repository.S3DestinationRepository s3DestinationRepository,
                            final ai.philterd.workspace.service.BatchExportService batchExportService,
-                           final ai.philterd.workspace.service.BatchDefaults batchDefaults) {
+                           final ai.philterd.workspace.service.BatchDefaults batchDefaults,
+                           final ai.philterd.workspace.service.DocumentNameSearch documentNames) {
         this.batchRepository = batchRepository;
         this.documentRepository = documentRepository;
         this.groupRepository = groupRepository;
@@ -98,6 +99,7 @@ public class BatchController {
         this.s3DestinationRepository = s3DestinationRepository;
         this.batchExportService = batchExportService;
         this.batchDefaults = batchDefaults;
+        this.documentNames = documentNames;
     }
 
     private static final Set<String> SORTABLE_FIELDS = Set.of("name", "createdAt", "documentCount");
@@ -146,7 +148,6 @@ public class BatchController {
             complianceProfileNamesById.put(cp.getId(), cp.getName());
         }
 
-        final PageRequest firstByFilename = PageRequest.of(0, 1, Sort.by("filename", "id"));
         final List<Map<String, Object>> rows = new ArrayList<>();
         for (Batch batch : batches) {
             final Map<String, Object> row = new LinkedHashMap<>();
@@ -181,12 +182,7 @@ public class BatchController {
             row.put("closedAt", batch.getClosedAt());
             String firstUnreviewedId = null;
             if (!batch.isClosed()) {
-                final List<Document> unreviewed = documentRepository
-                        .findByBatchIdAndStatusIn(batch.getId(), REVIEWABLE_STATUSES, firstByFilename)
-                        .getContent();
-                if (!unreviewed.isEmpty()) {
-                    firstUnreviewedId = unreviewed.get(0).getId();
-                }
+                firstUnreviewedId = documentNames.firstByFilename(batch.getId(), REVIEWABLE_STATUSES).orElse(null);
             }
             row.put("firstUnreviewedDocumentId", firstUnreviewedId);
             rows.add(row);
