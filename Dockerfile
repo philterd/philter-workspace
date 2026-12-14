@@ -31,6 +31,11 @@ RUN mvn -B -ntp -e -DskipTests package
 
 # Stage 3: runtime image.
 FROM eclipse-temurin:21-jre-jammy
+# Apply Ubuntu security updates published since the base image was last rebuilt, so an OS
+# fix (glibc, openssl, and so on) reaches the image without waiting on the upstream tag.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 COPY --from=build /build/philter-workspace-webapp/target/philter-workspace-webapp-1.0.0-SNAPSHOT.jar app.jar
