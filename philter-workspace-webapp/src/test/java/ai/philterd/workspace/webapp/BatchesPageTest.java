@@ -100,12 +100,12 @@ class BatchesPageTest extends WebMvcSliceMocks {
         when(s3DestinationRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(s3)));
         when(userGroupsService.groupIdsForEmail(any())).thenReturn(java.util.Set.of("g1"));
         when(userGroupsService.leadGroupIdsForEmail(any())).thenReturn(java.util.Set.of("g1"));
-        when(documentRepository.findByBatchIdAndStatusIn(any(), any(), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
+        when(documentNameSearch.firstByFilename(any(), any())).thenReturn(java.util.Optional.of("doc-9"));
 
         final String admin = mockMvc.perform(get("/batches").with(signedIn("boss", "ADMIN")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString().replaceAll("\\s+", " ");
         assertTrue(admin.contains("class=\"destination-btn"), "the Destination button");
+        assertTrue(admin.contains("href=\"/review/doc-9\""), "review starts at the first document by filename");
         assertTrue(admin.contains("data-destination=\"S3:s1\""), admin);
         assertTrue(admin.contains("<option value=\"LOCAL:l1\">archive (Local Directory)</option>"), admin);
         assertTrue(admin.contains("data-destination=\"staging (Amazon S3)\""), "Info shows the destination");

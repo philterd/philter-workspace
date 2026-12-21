@@ -253,6 +253,11 @@ Session-allowed. List documents the caller can see, paged by sort field.
 values below `1` are raised to `1`. Page through larger result sets with
 successive `page` values rather than a larger `size`.
 
+Filenames are encrypted at rest, so a request with `filename` or
+`sort=filename` decrypts the name of every document that matches its other
+filters. Its time grows with that number, not with the page size; `batchId` or
+`status` narrows it.
+
 Non-admins are always restricted to their groups; the `myGroupsOnly` parameter
 only affects admin callers.
 

@@ -47,6 +47,11 @@ import java.util.function.UnaryOperator;
  *         is treated as sensitive.</li>
  *     <li>{@link Document#getFailureMessage() Document.failureMessage} — error messages
  *         can quote spans of the source document.</li>
+ *     <li>{@link Document#getFilename() Document.filename}, {@link Document#getSourceDocId() Document.sourceDocId},
+ *         which is the file's path or name for most data sources, and
+ *         {@link Document#getDeliveryError() Document.deliveryError}, which can quote the name: a file's name can
+ *         name a person (#70). An import finds a document by {@link Document#getSourceDocIdKey() a keyed hash} of its
+ *         {@code sourceDocId}, set here on every save.</li>
  *     <li>{@link Document#getCaseMetadata() Document.caseMetadata}'s case number and filer, which can
  *         identify the people in a case (#16). Its case type, fee status, and IFP flag are not encrypted,
  *         so they can be matched and shown.</li>
@@ -65,6 +70,8 @@ import java.util.function.UnaryOperator;
  *         {@link BackgroundJob#getFailureMessages() failureMessages}, and a
  *         {@link DataImportLogEntry#getMessage() DataImportLogEntry.message}: exception text that can quote
  *         values from the source (#77).</li>
+ *     <li>{@link DataImportLogEntry#getFilename() DataImportLogEntry.filename} and its
+ *         {@link DataImportLogEntry#getSourceDocId() sourceDocId} (#70).</li>
  * </ul>
  *
  * <h3>How it works</h3>
@@ -101,6 +108,9 @@ public final class PiiFieldEncryption {
     /** What a field reads as when its stored value does not decrypt (#74). */
     public static final String UNDECRYPTABLE = "[This value could not be decrypted]";
 
+    /** The purpose {@link Document#getSourceDocIdKey()} is derived for. */
+    private static final String SOURCE_DOC_ID_PURPOSE = "philter-workspace-source-doc-id-v1";
+
     /** Refuses to save a record that holds {@link #UNDECRYPTABLE}, which would overwrite the value it stands for. */
     public static final class UndecryptableRecordException extends IllegalStateException {
         public UndecryptableRecordException(final Object entity) {
@@ -114,8 +124,8 @@ public final class PiiFieldEncryption {
      * element of a list. They are the fields {@link #apply} lists, as the stores name them.
      */
     static final Map<Class<?>, List<String>> STORED_PATHS = Map.ofEntries(
-            Map.entry(Document.class, List.of("originalText", "redactedText", "failureMessage",
-                    "caseMetadata.caseNumber", "caseMetadata.filer")),
+            Map.entry(Document.class, List.of("filename", "sourceDocId", "originalText", "redactedText",
+                    "failureMessage", "deliveryError", "caseMetadata.caseNumber", "caseMetadata.filer")),
             Map.entry(Span.class, List.of("text")),
             Map.entry(BlindReviewSpan.class, List.of("text")),
             Map.entry(GeneralSettings.class, List.of("opensearchPassword")),
@@ -126,9 +136,14 @@ public final class PiiFieldEncryption {
             Map.entry(NotificationSettings.class, List.of("password")),
             Map.entry(AuditLog.class, List.of("details.reason")),
             Map.entry(BackgroundJob.class, List.of("errorMessage", "failureMessages[]")),
-            Map.entry(DataImportLogEntry.class, List.of("message")));
+            Map.entry(DataImportLogEntry.class, List.of("filename", "sourceDocId", "message")));
 
     private PiiFieldEncryption() {}
+
+    /** The {@link Document#getSourceDocIdKey()} of a document whose {@code sourceDocId} is {@code sourceDocId}. */
+    public static String sourceDocIdKey(final SymmetricCipher cipher, final String sourceDocId) {
+        return cipher.lookupKey(SOURCE_DOC_ID_PURPOSE, sourceDocId);
+    }
 
     /**
      * Encrypt the PII fields of {@code entity} in place. Entities with no PII fields are left
@@ -140,6 +155,9 @@ public final class PiiFieldEncryption {
             return;
         }
         refuseUndecryptable(entity);
+        if (entity instanceof Document d) {
+            d.setSourceDocIdKey(sourceDocIdKey(cipher, d.getSourceDocId()));
+        }
         apply(entity, cipher::encryptField);
     }
 
@@ -188,6 +206,15 @@ public final class PiiFieldEncryption {
         });
     }
 
+    /** {@code stored} decrypted, or {@link #UNDECRYPTABLE} when it does not decrypt. */
+    static String decryptOrPlaceholder(final SymmetricCipher cipher, final String stored) {
+        try {
+            return cipher.decryptField(stored);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return UNDECRYPTABLE;
+        }
+    }
+
     private static String idOf(final Object entity) {
         if (entity instanceof Document d) return d.getId();
         if (entity instanceof Span sp) return sp.getId();
@@ -220,6 +247,9 @@ public final class PiiFieldEncryption {
         final List<String> paths = STORED_PATHS.get(entity.getClass());
         if (paths == null) return;
         refuseUndecryptable(entity);
+        if (entity instanceof Document d && d.getSourceDocId() != null) {
+            stored.put("sourceDocIdKey", sourceDocIdKey(cipher, d.getSourceDocId()));
+        }
         for (String path : paths) {
             encryptPath(cipher, stored, path.split("\\."), 0);
         }
@@ -250,9 +280,12 @@ public final class PiiFieldEncryption {
 
     private static void apply(final Object entity, final UnaryOperator<String> f) {
         if (entity instanceof Document d) {
+            d.setFilename(f.apply(d.getFilename()));
+            d.setSourceDocId(f.apply(d.getSourceDocId()));
             d.setOriginalText(f.apply(d.getOriginalText()));
             d.setRedactedText(f.apply(d.getRedactedText()));
             d.setFailureMessage(f.apply(d.getFailureMessage()));
+            d.setDeliveryError(f.apply(d.getDeliveryError()));
             if (d.getCaseMetadata() != null) {
                 d.getCaseMetadata().setCaseNumber(f.apply(d.getCaseMetadata().getCaseNumber()));
                 d.getCaseMetadata().setFiler(f.apply(d.getCaseMetadata().getFiler()));
@@ -286,6 +319,8 @@ public final class PiiFieldEncryption {
                 j.setFailureMessages(new java.util.ArrayList<>(j.getFailureMessages().stream().map(f).toList()));
             }
         } else if (entity instanceof DataImportLogEntry e) {
+            e.setFilename(f.apply(e.getFilename()));
+            e.setSourceDocId(f.apply(e.getSourceDocId()));
             e.setMessage(f.apply(e.getMessage()));
         }
     }
@@ -429,7 +464,7 @@ public final class PiiFieldEncryption {
         }
     }
 
-    /** Lifecycle callbacks for a {@link DataImportLogEntry}'s message (#77). */
+    /** Lifecycle callbacks for a {@link DataImportLogEntry}'s filename, source id (#70), and message (#77). */
     @Component
     @ConditionalOnProperty(prefix = "philter-workspace", name = "store", havingValue = "mongodb", matchIfMissing = true)
     public static class DataImportLogEntryCallbacks extends MongoCallbacks<DataImportLogEntry> {

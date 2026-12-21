@@ -48,7 +48,7 @@ public class SearchBackendConfiguration {
             }
             case OPENSEARCH -> {
                 log.info("Full-text search backend: OpenSearch, configured under Admin > General");
-                yield new OpenSearchIndexService(settings);
+                yield new OpenSearchIndexService(settings, cipher);
             }
             default -> throw new IllegalStateException("PHILTER_WORKSPACE_SEARCH_BACKEND must be \"embedded\" or "
                     + "\"opensearch\", not \"" + backend + "\".");

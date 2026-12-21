@@ -203,4 +203,19 @@ public class SymmetricCipher {
             throw new IllegalStateException("HmacSHA256 unavailable", e);
         }
     }
+
+    /**
+     * The hex HMAC-SHA-256 of {@code value} under the key {@link #deriveKey derived} for {@code purpose}, so a record
+     * can be found by a value it holds encrypted. Null for null.
+     */
+    public String lookupKey(final String purpose, final String value) {
+        if (value == null) return null;
+        try {
+            final javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(deriveKey(purpose).getEncoded(), "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("HmacSHA256 unavailable", e);
+        }
+    }
 }

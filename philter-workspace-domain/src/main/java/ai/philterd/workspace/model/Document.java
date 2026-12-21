@@ -38,6 +38,7 @@ public class Document {
 
     @Indexed
     private String batchId;
+    /** The uploaded or imported file's name. It can name a person, so it is encrypted at rest (#70). */
     private String filename;
     private String storagePath;
     private String originalText;
@@ -59,12 +60,19 @@ public class Document {
      * the type of system the document came from (e.g. {@code OPENSEARCH}); {@code sourceUrl} is
      * the cluster/server URL; {@code sourceIndex} is the index/table/path the document lived
      * in; and {@code sourceDocId} is the system-specific document id. All four are {@code null}
-     * for hand-uploaded documents.
+     * for hand-uploaded documents. {@code sourceDocId} is often the file's path or name, so it is
+     * encrypted at rest (#70).
      */
     private String sourceSystem;
     private String sourceUrl;
     private String sourceIndex;
     private String sourceDocId;
+    /**
+     * A keyed hash of {@link #sourceDocId}, which finds the document by it while it is encrypted. The stores set it
+     * on every save. Null for a document last saved before {@link #sourceDocId} was encrypted.
+     */
+    @Indexed
+    private String sourceDocIdKey;
     /** When the document was imported from its external source. Null for direct uploads. */
     private LocalDateTime importedAt;
     @Indexed
@@ -342,6 +350,9 @@ public class Document {
 
     public String getSourceDocId() { return sourceDocId; }
     public void setSourceDocId(final String sourceDocId) { this.sourceDocId = sourceDocId; }
+
+    public String getSourceDocIdKey() { return sourceDocIdKey; }
+    public void setSourceDocIdKey(final String sourceDocIdKey) { this.sourceDocIdKey = sourceDocIdKey; }
 
     public LocalDateTime getImportedAt() { return importedAt; }
     public void setImportedAt(final LocalDateTime importedAt) { this.importedAt = importedAt; }

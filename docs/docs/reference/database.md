@@ -90,7 +90,7 @@ Restore by stopping Philter Workspace and putting the backup in place of `philte
 
 Document text, detected PII, comments, and the other fields listed in
 [Security](../security.md#pii-at-rest) are encrypted by Philter Workspace before they are
-written, exactly as with MongoDB. The rest of the file (names, statuses,
+written, exactly as with MongoDB. The rest of the file (batch and group names, statuses,
 timestamps, email addresses of users) is not. Place the file on an encrypted
 volume to protect it as a whole, and restrict file permissions to the account
 Philter Workspace runs as.
@@ -172,6 +172,22 @@ db.background_jobs.dropIndex("uniq_running_data_import_per_batch")
 ```
 DROP INDEX IF EXISTS "ix_background_jobs_uniq_running_data_import_per_batch";
 ```
+
+### Document filenames
+
+Earlier versions stored document filenames, the paths documents were imported
+from, and delivery errors unencrypted. They are now encrypted, with no
+migration to run: each existing record is encrypted the next time it is saved.
+Until then it reads, is searched, and is recognized by a repeated import as
+before. A record that is not saved again, such as a finalized document or an
+import's log, keeps its name unencrypted until it is deleted.
+
+`DOCUMENT_IMPORT` audit entries now record the filename and `sourceDocId` as
+keyed hashes (`filenameHash`, `sourceDocIdHash`). Entries already written are
+not changed.
+
+With the OpenSearch search backend, [rebuild the index](../admin/full-text-search.md#rebuilding-the-index)
+to replace the unencrypted filenames already in it.
 
 ## Switching stores
 

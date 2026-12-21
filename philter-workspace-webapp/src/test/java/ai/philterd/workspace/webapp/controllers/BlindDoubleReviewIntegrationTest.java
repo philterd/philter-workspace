@@ -898,7 +898,7 @@ class BlindDoubleReviewIntegrationTest {
         return new TriageController(documentRepository, batchRepository, spanRepository,
                 userGroupsService, approvalRuleEvaluator, batchAccessService,
                 new ai.philterd.workspace.webapp.ui.BatchLabels(org.mockito.Mockito.mock(ai.philterd.workspace.repository.GroupRepository.class)),
-                blindService);
+                blindService, mock(ai.philterd.workspace.service.DocumentNameSearch.class));
     }
 
     private static Authentication alice() {

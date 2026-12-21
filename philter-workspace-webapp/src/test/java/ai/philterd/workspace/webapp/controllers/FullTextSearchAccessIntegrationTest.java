@@ -152,7 +152,8 @@ class FullTextSearchAccessIntegrationTest {
             return out;
         });
 
-        final OpenSearchIndexService openSearchIndexService = new OpenSearchIndexService(generalSettingsService);
+        final OpenSearchIndexService openSearchIndexService = new OpenSearchIndexService(generalSettingsService,
+                new ai.philterd.workspace.service.SymmetricCipher(java.util.Base64.getEncoder().encodeToString(new byte[32])));
         final BatchAccessService batchAccessService = new BatchAccessService(batchRepository, userGroupsService);
         final AuditLogService auditLogService = mock(AuditLogService.class);
         // Default hashForAudit to "" so the controller's Map.of(...) calls don't NPE

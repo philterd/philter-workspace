@@ -29,7 +29,7 @@ class OpenSearchIndexServiceProbeTest {
         settings.setOpensearchEndpoint(endpoint);
         final GeneralSettingsService generalSettingsService = mock(GeneralSettingsService.class);
         when(generalSettingsService.load()).thenReturn(settings);
-        return new OpenSearchIndexService(generalSettingsService);
+        return new OpenSearchIndexService(generalSettingsService, mock(SymmetricCipher.class));
     }
 
     /** Serves the given status on every path, on a port the OS picks. */

@@ -127,6 +127,9 @@ class PiiFieldEncryptionTest {
         // The paths encryptStored uses must cover every field decrypt does, or a value is stored in plaintext.
         final String secret = "S3cretValue";
         final Document d = new Document();
+        d.setFilename(secret);
+        d.setSourceDocId(secret);
+        d.setDeliveryError(secret);
         d.setOriginalText(secret);
         d.setRedactedText(secret);
         d.setFailureMessage(secret);
@@ -156,6 +159,8 @@ class PiiFieldEncryptionTest {
         job.setErrorMessage(secret);
         job.getFailureMessages().addAll(List.of(secret, secret));
         final ai.philterd.workspace.model.DataImportLogEntry logEntry = new ai.philterd.workspace.model.DataImportLogEntry();
+        logEntry.setFilename(secret);
+        logEntry.setSourceDocId(secret);
         logEntry.setMessage(secret);
 
         for (Object entity : List.of(d, span, settings, comment, rule, certificate, smtp, entry, job, logEntry)) {
