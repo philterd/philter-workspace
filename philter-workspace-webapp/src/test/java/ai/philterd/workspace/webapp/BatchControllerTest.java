@@ -59,6 +59,7 @@ class BatchControllerTest {
     private ai.philterd.workspace.repository.LocalDirectoryDestinationRepository localDirectoryDestinationRepository;
     private ai.philterd.workspace.repository.S3DestinationRepository s3DestinationRepository;
     private ai.philterd.workspace.service.BatchExportService batchExportService;
+    private ai.philterd.workspace.service.DocumentNameSearch documentNames;
     private BatchController controller;
 
     @BeforeEach
@@ -74,6 +75,7 @@ class BatchControllerTest {
         localDirectoryDestinationRepository = mock(ai.philterd.workspace.repository.LocalDirectoryDestinationRepository.class);
         s3DestinationRepository = mock(ai.philterd.workspace.repository.S3DestinationRepository.class);
         batchExportService = mock(ai.philterd.workspace.service.BatchExportService.class);
+        documentNames = mock(ai.philterd.workspace.service.DocumentNameSearch.class);
         // The "fp1" finalization policy id and "cp1" compliance profile id are used by the happy-path test below.
         when(finalizationPolicyRepository.existsById("fp1")).thenReturn(true);
         when(complianceProfileRepository.existsById("cp1")).thenReturn(true);
@@ -88,7 +90,7 @@ class BatchControllerTest {
                 finalizationPolicyRepository,
                 complianceProfileRepository,
                 localDirectoryDestinationRepository, s3DestinationRepository,
-                batchExportService, defaults, mock(ai.philterd.workspace.service.DocumentNameSearch.class));
+                batchExportService, defaults, documentNames);
     }
 
     private static Authentication admin() {
@@ -798,5 +800,58 @@ class BatchControllerTest {
         assertTrue(error(ra).startsWith("You can only create batches in groups you lead."), error(ra));
         verify(auditLogService, never()).log(org.mockito.ArgumentMatchers.eq("BATCH_AUDIT_SAMPLING_RATE_REFUSED"),
                 any(), any(), any());
+    }
+
+    // ---------- the Review link (#70) ----------
+
+    private Batch batch(final String id, final String groupId) {
+        final Batch b = new Batch();
+        b.setId(id);
+        b.setGroupId(groupId);
+        when(batchRepository.findById(id)).thenReturn(java.util.Optional.of(b));
+        return b;
+    }
+
+    @Test
+    void reviewOpensTheBatchsFirstDocumentByFilename() {
+        batch("b1", "g1");
+        when(userGroupsService.groupIdsForEmail("user@x.com")).thenReturn(Set.of("g1"));
+        when(documentNames.firstByFilename(eq("b1"), any())).thenReturn(java.util.Optional.of("doc-9"));
+
+        assertEquals("redirect:/review/doc-9", controller.reviewFirst("b1", user(), flash()));
+    }
+
+    @Test
+    void reviewReturnsToTheBatchesWhenNothingIsLeftToReview() {
+        batch("b1", "g1");
+        when(documentNames.firstByFilename(eq("b1"), any())).thenReturn(java.util.Optional.empty());
+        final RedirectAttributes ra = flash();
+
+        assertEquals("redirect:/batches", controller.reviewFirst("b1", admin(), ra));
+        assertEquals("This batch has no documents left to review.", success(ra));
+        assertNull(error(ra));
+    }
+
+    @Test
+    void reviewOfAClosedBatchFindsNothing() {
+        batch("b1", "g1").setClosed(true);
+        final RedirectAttributes ra = flash();
+
+        assertEquals("redirect:/batches", controller.reviewFirst("b1", admin(), ra));
+        verify(documentNames, never()).firstByFilename(any(), any());
+    }
+
+    @Test
+    void reviewOfABatchOutsideTheCallersGroupsLooksLikeAMissingBatch() {
+        batch("b1", "g-other");
+        when(batchRepository.findById("b-missing")).thenReturn(java.util.Optional.empty());
+        when(userGroupsService.groupIdsForEmail("user@x.com")).thenReturn(Set.of("g1"));
+        final RedirectAttributes denied = flash();
+        final RedirectAttributes missing = flash();
+
+        assertEquals(controller.reviewFirst("b-missing", user(), missing), controller.reviewFirst("b1", user(), denied));
+        assertEquals("Batch not found.", error(denied));
+        assertEquals(error(missing), error(denied));
+        verify(documentNames, never()).firstByFilename(any(), any());
     }
 }

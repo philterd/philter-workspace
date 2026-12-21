@@ -34,6 +34,7 @@ import static ai.philterd.workspace.webapp.SignedIn.signedIn;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -100,12 +101,14 @@ class BatchesPageTest extends WebMvcSliceMocks {
         when(s3DestinationRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(s3)));
         when(userGroupsService.groupIdsForEmail(any())).thenReturn(java.util.Set.of("g1"));
         when(userGroupsService.leadGroupIdsForEmail(any())).thenReturn(java.util.Set.of("g1"));
-        when(documentNameSearch.firstByFilename(any(), any())).thenReturn(java.util.Optional.of("doc-9"));
+        when(documentRepository.countByBatchIdAndStatusIn(eq("b1"), any())).thenReturn(2L);
 
         final String admin = mockMvc.perform(get("/batches").with(signedIn("boss", "ADMIN")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString().replaceAll("\\s+", " ");
         assertTrue(admin.contains("class=\"destination-btn"), "the Destination button");
-        assertTrue(admin.contains("href=\"/review/doc-9\""), "review starts at the first document by filename");
+        assertTrue(admin.contains("href=\"/batches/b1/review\""), "the Review link");
+        // Finding the first document decrypts the batch's filenames (#70), so the page leaves it to the link.
+        org.mockito.Mockito.verifyNoInteractions(documentNameSearch);
         assertTrue(admin.contains("data-destination=\"S3:s1\""), admin);
         assertTrue(admin.contains("<option value=\"LOCAL:l1\">archive (Local Directory)</option>"), admin);
         assertTrue(admin.contains("data-destination=\"staging (Amazon S3)\""), "Info shows the destination");

@@ -180,11 +180,10 @@ public class BatchController {
                     ? "" : batch.getDestinationType() + ":" + batch.getDestinationId());
             row.put("closed", batch.isClosed());
             row.put("closedAt", batch.getClosedAt());
-            String firstUnreviewedId = null;
-            if (!batch.isClosed()) {
-                firstUnreviewedId = documentNames.firstByFilename(batch.getId(), REVIEWABLE_STATUSES).orElse(null);
-            }
-            row.put("firstUnreviewedDocumentId", firstUnreviewedId);
+            // A count, not the first document: finding that decrypts every filename in the batch (#70), so
+            // reviewFirst does it only when the link is followed.
+            row.put("hasUnreviewed", !batch.isClosed()
+                    && documentRepository.countByBatchIdAndStatusIn(batch.getId(), REVIEWABLE_STATUSES) > 0);
             rows.add(row);
         }
 
@@ -577,6 +576,25 @@ public class BatchController {
         redirectAttributes.addFlashAttribute("success",
                 "Batch \"" + batch.getName() + "\" domain set to \"" + trimmed + "\".");
         return "redirect:/batches";
+    }
+
+    /** Opens the batch's first document to review, by filename. */
+    @GetMapping("/{batchId}/review")
+    public String reviewFirst(@PathVariable final String batchId,
+                              final Authentication authentication,
+                              final RedirectAttributes redirectAttributes) {
+        final Batch batch = batchRepository.findById(batchId).orElse(null);
+        if (batch == null || !batchAccessService.canAccessBatch(authentication, batch)) {
+            redirectAttributes.addFlashAttribute("error", "Batch not found.");
+            return "redirect:/batches";
+        }
+        final String first = batch.isClosed() ? null
+                : documentNames.firstByFilename(batchId, REVIEWABLE_STATUSES).orElse(null);
+        if (first == null) {
+            redirectAttributes.addFlashAttribute("success", "This batch has no documents left to review.");
+            return "redirect:/batches";
+        }
+        return "redirect:/review/" + first;
     }
 
     @GetMapping("/{batchId}/weights")

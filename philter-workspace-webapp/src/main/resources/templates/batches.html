@@ -295,10 +295,10 @@
                                 <span th:text="${b.documentCount}">0</span>
                                 <span class="text-gray-400">/</span>
                                 <span th:text="${b.queuedCount}">0</span>
-                                <a th:if="${b.firstUnreviewedDocumentId != null}"
-                                   th:href="@{/review/{id}(id=${b.firstUnreviewedDocumentId})}"
+                                <a th:if="${b.hasUnreviewed}"
+                                   th:href="@{/batches/{id}/review(id=${b.id})}"
                                    class="ml-3 text-brand-600 hover:text-brand-800 font-medium">Review</a>
-                                <span th:if="${b.firstUnreviewedDocumentId == null}"
+                                <span th:unless="${b.hasUnreviewed}"
                                       class="ml-3 text-gray-400 cursor-not-allowed">Review</span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
