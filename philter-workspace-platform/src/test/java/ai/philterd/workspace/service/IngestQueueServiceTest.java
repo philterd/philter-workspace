@@ -101,6 +101,40 @@ class IngestQueueServiceTest {
     }
 
     @Test
+    void aWorkerThatClaimsAFileAsSoonAsItIsPendingRedactsItsBytes() throws Exception {
+        when(batchRepository.findById("b1")).thenReturn(Optional.of(batch("b1")));
+        when(pendingUploadRepository.save(any())).thenAnswer(call -> {
+            final ai.philterd.workspace.model.PendingUpload upload = call.getArgument(0);
+            when(pendingUploadRepository.findById(upload.getId())).thenReturn(Optional.of(upload));
+            return upload;
+        });
+        // The worker runs the moment the document is saved, before enqueueFile returns.
+        when(documentRepository.save(any())).thenAnswer(call -> {
+            service.processOne(call.getArgument(0));
+            return call.getArgument(0);
+        });
+
+        service.enqueueFile(batch("b1"), "note.txt",
+                "some text".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/plain", 2);
+
+        verify(redactionService).redactText("some text", null, "");
+    }
+
+    @Test
+    void anUploadIsRemovedWhenItsDocumentCannotBeSaved() {
+        final IllegalStateException failure = new IllegalStateException("store unavailable");
+        when(documentRepository.save(any())).thenThrow(failure);
+
+        assertEquals(failure, org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> service.enqueueFile(batch("b1"), "note.txt", new byte[] {1}, "text/plain", 2)));
+
+        final ArgumentCaptor<ai.philterd.workspace.model.PendingUpload> upload =
+                ArgumentCaptor.forClass(ai.philterd.workspace.model.PendingUpload.class);
+        verify(pendingUploadRepository).save(upload.capture());
+        verify(pendingUploadRepository).deleteById(upload.getValue().getId());
+    }
+
+    @Test
     void enqueueFileHashesRawBytes() {
         final byte[] bytes = new byte[] { 0x25, 0x50, 0x44, 0x46, 0x2D };  // "%PDF-"
         final Document saved = service.enqueueFile(batch("b1"), "file.pdf", bytes,

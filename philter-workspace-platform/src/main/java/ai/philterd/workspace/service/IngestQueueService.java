@@ -127,14 +127,26 @@ public class IngestQueueService {
         doc.setCreatedAt(LocalDateTime.now());
         doc.setPriority(priority);
         doc.changeStatus("PENDING");
-        documentRepository.save(doc);
 
+        // The upload goes first: once the PENDING document is saved a worker can claim it, and without its
+        // upload the worker would redact empty text.
         final PendingUpload pu = new PendingUpload();
         pu.setId(doc.getId());
         pu.setContentType(contentType == null ? "" : contentType);
         pu.setContent(bytes == null ? new byte[0] : bytes);
         pu.setCreatedAt(LocalDateTime.now());
         pendingUploadRepository.save(pu);
+        try {
+            documentRepository.save(doc);
+        } catch (RuntimeException e) {
+            try {
+                pendingUploadRepository.deleteById(doc.getId());
+            } catch (RuntimeException cleanupFailure) {
+                log.warn("Document {}: its upload could not be removed after the document failed to save: {}",
+                        doc.getId(), ErrorClasses.of(cleanupFailure));
+            }
+            throw e;
+        }
         return doc;
     }
 
