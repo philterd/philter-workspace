@@ -52,7 +52,7 @@ Workspace is healthy, and gives `admin` its first password, printing it when it 
 password instead of generating one.
 
 The development stack is not for anything reachable from a network. It loads demo data,
-serves plain HTTP, and its demo services (MinIO, PostgreSQL, MongoDB, OpenSearch) run with
+serves plain HTTP, and its demo services (SeaweedFS, PostgreSQL, MongoDB, OpenSearch) run with
 fixed or no credentials, so it publishes every port on `127.0.0.1` only. Reach it on a remote
 machine through an SSH tunnel, for example `ssh -L 8080:localhost:8080 <host>`.
 `PHILTER_WORKSPACE_BIND=0.0.0.0` opens Philter Workspace and the policy editor to the network

@@ -33,7 +33,7 @@ when it finishes. The first build takes several minutes. Set these to change wha
 | `PHILTER_WORKSPACE_BIND`  | `127.0.0.1` | The host IPv4 address of Philter Workspace and the policy editor. `0.0.0.0` opens them to the network. |
 | `ADMIN_PASSWORD`          | generated   | `admin`'s first password, 16 characters to 72 bytes.       |
 | `PHILTER_WORKSPACE_STORE` | `sqlite`    | `mongodb` to use MongoDB instead.                          |
-| `OPENSEARCH_PORT`, `POLICY_EDITOR_PORT`, `MINIO_PORT`, `MINIO_CONSOLE_PORT`, `POSTGRES_PORT`, `MONGODB_PORT`, `VALKEY_PORT` | `9200`, `8081`, `9000`, `9001`, `5432`, `27017`, `6379` | The host ports of the stack's other services. OpenSearch and MongoDB start only with their Compose profiles. |
+| `OPENSEARCH_PORT`, `POLICY_EDITOR_PORT`, `MINIO_PORT`, `POSTGRES_PORT`, `MONGODB_PORT`, `VALKEY_PORT` | `9200`, `8081`, `9000`, `5432`, `27017`, `6379` | The host ports of the stack's other services. OpenSearch and MongoDB start only with their Compose profiles. |
 
 Before starting anything, it checks that every host port the stack publishes is free and
 names the variable that moves each one in use.
@@ -44,7 +44,7 @@ again: it keeps the keys already in `.env` and never replaces a password `admin`
 Stop the stack with `docker compose down`, adding `-v` to delete its data.
 
 The development stack is not for anything reachable from a network. It loads demo data,
-serves plain HTTP, and its demo services (MinIO, PostgreSQL, MongoDB, OpenSearch) run with
+serves plain HTTP, and its demo services (SeaweedFS, PostgreSQL, MongoDB, OpenSearch) run with
 fixed or no credentials, so every port is published on `127.0.0.1` only. On a remote machine,
 use an SSH tunnel (`ssh -L 8080:localhost:8080 <host>`). For a deployment, see
 `docker-compose.prod.yaml`.

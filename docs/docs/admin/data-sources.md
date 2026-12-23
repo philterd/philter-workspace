@@ -151,7 +151,7 @@ Credentials are not shown in the listing table. The Endpoint URL column shows
 "AWS default" in italics when the field is left blank.
 
 The shipped Docker compose stack registers a **Demo MinIO (S3-compatible)**
-data source pointing at the bundled `minio` service (`http://minio:9000`,
+data source pointing at the bundled `minio` service, which runs SeaweedFS (`http://minio:9000`,
 bucket `philter-workspace-demo`) so the S3 path can be exercised without an AWS
 account. See [Getting started](../getting-started.md) for the full demo
 layout.

@@ -1,5 +1,5 @@
 # The development stack, for trying Philter Workspace on your own machine. It is not for anything reachable
-# from a network: it loads demo data, serves plain HTTP, and its demo services (MinIO, PostgreSQL, MongoDB,
+# from a network: it loads demo data, serves plain HTTP, and its demo services (SeaweedFS, PostgreSQL, MongoDB,
 # OpenSearch) run with fixed or no credentials. Every port is published on 127.0.0.1 only. For a deployment,
 # see docker-compose.prod.yaml.
 #
@@ -219,42 +219,45 @@ services:
     networks:
       - philter-workspace
 
-  # S3-compatible object storage for the demo S3 data source.
+  # S3-compatible object storage (SeaweedFS) for the demo S3 data source. The service is still named minio
+  # because the demo data source points at http://minio:9000; the MinIO images are no longer published.
   minio:
-    image: minio/minio:latest
+    image: chrislusf/seaweedfs:4.59
     container_name: philter-workspace-minio
-    command: server /data --console-address ":9001"
+    command: server -dir=/data -s3 -s3.port=9000 -ip.bind=0.0.0.0
     environment:
-      - MINIO_ROOT_USER=minioadmin
-      - MINIO_ROOT_PASSWORD=minioadmin
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
     ports:
       - "127.0.0.1:${MINIO_PORT:-9000}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     healthcheck:
-      test: ["CMD-SHELL", "mc ready local || exit 1"]
-      interval: 10s
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9000/healthz || exit 1"]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
       start_period: 10s
     networks:
       - philter-workspace
 
-  # One-shot bootstrap that waits for MinIO to become ready, creates the
+  # One-shot bootstrap that waits for the S3 service to become ready, creates the
   # "philter-workspace-demo" bucket, and seeds it with the bundled sample files.
   minio-init:
-    image: minio/mc:latest
+    image: amazon/aws-cli:2.44.7
     container_name: philter-workspace-minio-init
     depends_on:
       minio:
         condition: service_healthy
+    environment:
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_DEFAULT_REGION=us-east-1
+      - AWS_ENDPOINT_URL=http://minio:9000
     volumes:
       - ./sample-files:/sample-files:ro
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 minioadmin minioadmin &&
-        mc mb --ignore-existing local/philter-workspace-demo &&
-        mc mirror --overwrite /sample-files/ local/philter-workspace-demo/philter-workspace-demo/ &&
-        echo 'Seeded philter-workspace-demo bucket from /sample-files (under philter-workspace-demo/ prefix).'
+        (aws s3api head-bucket --bucket philter-workspace-demo || aws s3 mb s3://philter-workspace-demo) &&
+        aws s3 cp --recursive /sample-files/ s3://philter-workspace-demo/philter-workspace-demo/
       "
     networks:
       - philter-workspace

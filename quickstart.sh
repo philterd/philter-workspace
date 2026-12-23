@@ -16,7 +16,7 @@
 #                            (default 127.0.0.1). 0.0.0.0 opens them to the network.
 #   ADMIN_PASSWORD           admin's first password, 16 to 72 characters. Generated when unset.
 #   PHILTER_WORKSPACE_STORE  sqlite (default) or mongodb.
-#   OPENSEARCH_PORT, POLICY_EDITOR_PORT, MINIO_PORT, MINIO_CONSOLE_PORT, POSTGRES_PORT, MONGODB_PORT,
+#   OPENSEARCH_PORT, POLICY_EDITOR_PORT, MINIO_PORT, POSTGRES_PORT, MONGODB_PORT,
 #   VALKEY_PORT
 #                            Host ports of the other services, when their defaults are taken.
 #
@@ -92,7 +92,7 @@ port_variable() {
         opensearch) echo OPENSEARCH_PORT ;;
         postgres) echo POSTGRES_PORT ;;
         mongodb) echo MONGODB_PORT ;;
-        minio) [ "$2" = "9001" ] && echo MINIO_CONSOLE_PORT || echo MINIO_PORT ;;
+        minio) echo MINIO_PORT ;;
         *) echo "" ;;
     esac
 }
